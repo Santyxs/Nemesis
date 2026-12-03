@@ -19,11 +19,38 @@ concurrency:
 jobs:
   build-windows:
     runs-on: windows-2025
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Read and validate version
+        id: version
+        shell: pwsh
+        run: |
+          $cargo = Get-Content Cargo.toml -Raw
+          if ($cargo -notmatch '(?m)^version\s*=\s*"([^"\r\n]+)"') {
+            throw "Could not read package version from Cargo.toml."
+          }
+
+          $version = $Matches[1]
+          if ($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw "Invalid version '$version'. Use MAJOR.MINOR.PATCH, for example 0.1.0."
+          }
+
+          $major = [int]$Matches[1]
+          $minor = [int]$Matches[2]
+          $patch = [int]$Matches[3]
+          if ($minor -gt 99 -or $patch -gt 99) {
+            throw "MINOR and PATCH must be between 0 and 99. The maximum 0.x version is 0.99.99; next is 1.0.0."
+          }
+
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Nemesis version: $version"
 
       - name: Install Rust
         run: rustup toolchain install 1.100.1 --profile minimal
@@ -38,3 +65,22 @@ jobs:
           name: Nemesis-Windows-x64
           path: target/x86_64-pc-windows-msvc/release/nemesis.exe
           if-no-files-found: error
+
+      - name: Create tag and publish GitHub Release automatically
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release view $env:RELEASE_TAG --json tagName *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $env:RELEASE_TAG already exists. Nothing to publish."
+            exit 0
+          }
+
+          gh release create $env:RELEASE_TAG `
+            target/x86_64-pc-windows-msvc/release/nemesis.exe `
+            --target $env:GITHUB_SHA `
+            --title "Nemesis $env:RELEASE_TAG" `
+            --generate-notes
