@@ -279,9 +279,9 @@ export component MainWindow inherits Window {
     }
     NavButton {
         x: 15px; y: 301px; width: 190px;
-        label: "Ajustes";
-        selected: root.page == "Settings";
-        clicked => { root.page = "Settings"; }
+        label: "Información";
+        selected: root.page == "Info";
+        clicked => { root.page = "Info"; }
     }
 
     Rectangle {
@@ -327,7 +327,7 @@ export component MainWindow inherits Window {
     Text {
         x: 250px;
         y: 25px;
-        text: root.page == "Dashboard" ? "PANEL DE CONTROL" : root.page == "Bots" ? "GESTIÓN DE BOTS" : root.page == "Console" ? "CONSOLA" : "AJUSTES";
+        text: root.page == "Dashboard" ? "PANEL DE CONTROL" : root.page == "Bots" ? "GESTIÓN DE BOTS" : root.page == "Console" ? "CONSOLA" : "INFORMACIÓN DEL SISTEMA";
         color: #e8e8ed;
         font-family: "Segoe UI";
         font-size: 15px;
@@ -502,32 +502,19 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.page == "Settings": Rectangle {
+    if root.page == "Info": Rectangle {
         x: 250px; y: 104px; width: 900px; height: 640px;
         background: transparent;
-        Text { x: 0px; y: 0px; text: "Ajustes"; color: #f1f1f4; font-family: "Segoe UI"; font-size: 25px; font-weight: 750; }
-        Text { x: 0px; y: 38px; text: "Configura los valores predeterminados para las conexiones de bots."; color: #898994; font-family: "Segoe UI"; font-size: 12px; }
-
-        Rectangle {
-            x: 0px; y: 78px; width: 860px; height: 360px;
-            background: #15151c; border-width: 1px; border-color: #292932; border-radius: 11px;
-        }
-        Text { x: 24px; y: 99px; text: "CONFIGURACIÓN DE CONEXIÓN"; color: #f0f0f4; font-family: "Segoe UI"; font-size: 13px; font-weight: 750; }
-        Text { x: 24px; y: 123px; text: "Estos valores también se utilizan al iniciar bots desde el panel de control."; color: #858590; font-family: "Segoe UI"; font-size: 11px; }
-
-        InputField { x: 24px; y: 158px; width: 380px; label: "DIRECCIÓN DEL SERVIDOR"; value <=> root.server_host; }
-        InputField { x: 430px; y: 158px; width: 380px; label: "PUERTO"; value <=> root.server_port; }
-        InputField { x: 24px; y: 238px; width: 380px; label: "PREFIJO DE NOMBRES"; value <=> root.name_prefix; }
-        InputField { x: 430px; y: 238px; width: 380px; label: "CANTIDAD DE BOTS (1–100)"; value <=> root.bot_count; }
-        InputField { x: 24px; y: 318px; width: 380px; label: "INTERVALO ENTRE CONEXIONES (MS)"; value <=> root.join_delay; }
-        InputField { x: 430px; y: 318px; width: 380px; label: "TRABAJADORES (1–16)"; value <=> root.worker_count; }
-
-        Rectangle {
-            x: 0px; y: 460px; width: 860px; height: 112px;
-            background: #15151c; border-width: 1px; border-color: #292932; border-radius: 11px;
-        }
-        Text { x: 24px; y: 480px; text: "SOBRE NEMESIS"; color: #f0f0f4; font-family: "Segoe UI"; font-size: 12px; font-weight: 750; }
-        Text { x: 24px; y: 508px; text: "Nemesis · Rust + Slint + Ghast"; color: #b0b0ba; font-family: "Segoe UI"; font-size: 12px; }
-        Text { x: 24px; y: 533px; text: root.version_text; color: #8c8c97; font-family: "Segoe UI"; font-size: 11px; }
+        Text { x: 0px; y: 0px; text: "Nemesis"; color: #f1f1f4; font-family: "Segoe UI"; font-size: 25px; font-weight: 750; }
+        Text { x: 0px; y: 38px; text: "Gestor de bots externos para Minecraft."; color: #898994; font-family: "Segoe UI"; font-size: 12px; }
+        Rectangle { x: 0px; y: 78px; width: 860px; height: 310px; background: #15151c; border-width: 1px; border-color: #292932; border-radius: 11px; }
+        Image { x: 28px; y: 105px; width: 150px; height: 150px; source: @image-url("../assets/logo.png"); image-fit: contain; }
+        Text { x: 205px; y: 112px; text: "NEMESIS"; color: #f3f3f5; font-family: "Segoe UI"; font-size: 27px; font-weight: 850; letter-spacing: 1px; }
+        Text { x: 207px; y: 153px; text: "RUST  +  SLINT  +  GHAST"; color: #e54a55; font-family: "Segoe UI"; font-size: 12px; font-weight: 750; letter-spacing: 1px; }
+        Text { x: 207px; y: 190px; width: 580px; text: "Conexiones offline para Paper 26.3. Esta versión crea bots AFK, muestra su estado y permite detener el grupo de forma ordenada."; color: #b0b0ba; font-family: "Segoe UI"; font-size: 13px; wrap: word-wrap; }
+        Text { x: 28px; y: 276px; text: root.version_text; color: #8c8c97; font-family: "Segoe UI"; font-size: 11px; }
+        Rectangle { x: 0px; y: 411px; width: 860px; height: 150px; background: #15151c; border-width: 1px; border-color: #292932; border-radius: 11px; }
+        Text { x: 24px; y: 433px; text: "ESTADO DE DESARROLLO"; color: #f0f0f4; font-family: "Segoe UI"; font-size: 12px; font-weight: 750; }
+        Text { x: 24px; y: 463px; width: 805px; text: "• Conexión AFK y control de sesiones\n• Gestión de hasta 100 identidades por grupo\n• Movimiento y perfiles de comportamiento"; color: #a7a7b2; font-family: "Segoe UI"; font-size: 12px; wrap: word-wrap; }
     }
 }
