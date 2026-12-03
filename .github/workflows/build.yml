@@ -111,7 +111,7 @@ jobs:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           gh release create $env:RELEASE_TAG `
-            target/x86_64-pc-windows-msvc/release/nemesis.exe `
+            target/x86_64-pc-windows-msvc/release/Nemesis.exe `
             --target (git rev-parse HEAD) `
             --title "Nemesis $env:RELEASE_TAG" `
             --generate-notes
