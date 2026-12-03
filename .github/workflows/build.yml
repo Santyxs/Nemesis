@@ -80,7 +80,7 @@ jobs:
           }
 
           gh release create $env:RELEASE_TAG `
-            target/x86_64-pc-windows-msvc/release/nemesis.exe `
+            target/x86_64-pc-windows-msvc/release/Nemesis.exe `
             --target $env:GITHUB_SHA `
             --title "Nemesis $env:RELEASE_TAG" `
             --generate-notes
