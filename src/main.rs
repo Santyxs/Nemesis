@@ -4,6 +4,9 @@ use ghast::{Account, Behavior, BotHandle, Client, ClientError, GameVersion, Sess
 use slint::ComponentHandle;
 use std::collections::{BTreeMap, VecDeque};
 use std::net::IpAddr;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
@@ -38,6 +41,8 @@ enum UiEvent {
     BotEnded { name: String, detail: String },
     Stopped { aborted: usize, stuck_workers: usize },
     StartRejected(String),
+    UpdateStatus(String),
+    UpdateDownloaded { version: String, path: PathBuf },
 }
 
 struct AfkBehavior {
@@ -286,11 +291,130 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
     }
 }
 
+const GITHUB_REPO: &str = "Santyxs/Nemesis";
+
+fn run_powershell(script: &str) -> Result<String, String> {
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+        .output()
+        .map_err(|error| format!("No se pudo iniciar PowerShell: {error}"))?;
+    if !output.status.success() {
+        let error = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        return Err(if error.is_empty() { "PowerShell no pudo completar la operación.".into() } else { error });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+fn parse_version(value: &str) -> Option<(u64, u64, u64)> {
+    let value = value.strip_prefix('v').unwrap_or(value);
+    let mut parts = value.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    if parts.next().is_some() { return None; }
+    Some((major, minor, patch))
+}
+
+fn check_for_updates(events: Sender<UiEvent>) {
+    let _ = events.send(UiEvent::UpdateStatus("Buscando actualizaciones en GitHub...".into()));
+    let script = format!(r#"
+$ErrorActionPreference = 'Stop'
+$headers = @{{ 'User-Agent' = 'Nemesis-Updater' }}
+$release = Invoke-RestMethod -Uri 'https://api.github.com/repos/{}/releases/latest' -Headers $headers
+$tag = [string]$release.tag_name
+$asset = $release.assets | Where-Object {{ $_.name -eq 'Nemesis.exe' }} | Select-Object -First 1
+if (-not $asset) {{ throw 'La última Release no contiene el archivo Nemesis.exe.' }}
+$url = [string]$asset.browser_download_url
+if (-not $url.StartsWith('https://github.com/{}/releases/download/')) {{ throw 'La URL del ejecutable no pertenece al repositorio oficial.' }}
+$temp = Join-Path ([System.IO.Path]::GetTempPath()) ('Nemesis-update-' + [guid]::NewGuid().ToString() + '.exe')
+Invoke-WebRequest -Uri $url -Headers $headers -OutFile $temp
+Write-Output ($tag + '|' + $temp)
+"#, GITHUB_REPO, GITHUB_REPO);
+    let result = run_powershell(&script).and_then(|output| {
+        let (tag, path) = output.rsplit_once('|').ok_or_else(|| "GitHub devolvió una respuesta de actualización no válida.".to_string())?;
+        let latest = parse_version(tag).ok_or_else(|| format!("La versión publicada '{tag}' no tiene un formato válido."))?;
+        let current = parse_version(env!("CARGO_PKG_VERSION")).ok_or_else(|| "La versión instalada no tiene un formato válido.".to_string())?;
+        if latest <= current {
+            let _ = std::fs::remove_file(path);
+            return Err(format!("AL_DIA|{}", tag.trim_start_matches('v')));
+        }
+        let path = PathBuf::from(path);
+        if !path.is_file() { return Err("La descarga no se ha guardado correctamente.".into()); }
+        Ok((tag.trim_start_matches('v').to_owned(), path))
+    });
+    match result {
+        Ok((version, path)) => { let _ = events.send(UiEvent::UpdateDownloaded { version, path }); }
+        Err(message) if message.starts_with("AL_DIA|") => {
+            let version = message.trim_start_matches("AL_DIA|");
+            let _ = events.send(UiEvent::UpdateStatus(format!("Ya tienes la última versión ({version}).")));
+        }
+        Err(error) => { let _ = events.send(UiEvent::UpdateStatus(format!("No se pudo buscar/descargar la actualización: {error}"))); }
+    }
+}
+
+fn install_update(path: PathBuf, events: Sender<UiEvent>, commands: Sender<SupervisorCommand>) {
+    let current_exe = match std::env::current_exe() {
+        Ok(path) => path,
+        Err(error) => { let _ = events.send(UiEvent::UpdateStatus(format!("No se pudo localizar Nemesis.exe: {error}"))); return; }
+    };
+    let current = current_exe.to_string_lossy().to_string();
+    let downloaded = path.to_string_lossy().to_string();
+    let pid = std::process::id();
+    let script = format!(r#"
+$ErrorActionPreference = 'Stop'
+$processId = {pid}
+$source = '{downloaded}'
+$destination = '{current}'
+while (Get-Process -Id $processId -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 400 }}
+Move-Item -LiteralPath $source -Destination $destination -Force
+Start-Process -FilePath $destination
+"#, pid=pid, downloaded=downloaded.replace('\'', "''"), current=current.replace('\'', "''"));
+    let mut updater = Command::new("powershell.exe");
+    updater.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        updater.creation_flags(0x08000000);
+    }
+    let launch = updater.spawn();
+    match launch {
+        Ok(_) => {
+            let _ = events.send(UiEvent::UpdateStatus("Instalando la actualización y reiniciando Nemesis...".into()));
+            let _ = commands.send(SupervisorCommand::Shutdown);
+            slint::quit_event_loop().ok();
+        }
+        Err(error) => { let _ = events.send(UiEvent::UpdateStatus(format!("No se pudo iniciar la instalación: {error}"))); }
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ui = MainWindow::new()?;
     ui.set_version_text(format!("Versión {}", env!("CARGO_PKG_VERSION")).into());
     let (command_tx, command_rx) = mpsc::channel::<SupervisorCommand>();
     let (event_tx, event_rx) = mpsc::channel::<UiEvent>();
+    let update_path = Arc::new(Mutex::new(None::<PathBuf>));
+
+    let check_events = event_tx.clone();
+    ui.on_check_updates_requested(move || {
+        let events = check_events.clone();
+        let _ = thread::Builder::new().name("nemesis-updater-check".into()).spawn(move || check_for_updates(events));
+    });
+
+    let install_events = event_tx.clone();
+    let install_commands = command_tx.clone();
+    let install_path = update_path.clone();
+    ui.on_install_update_requested(move || {
+        let path = install_path.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(path) = path {
+            install_update(path, install_events.clone(), install_commands.clone());
+        }
+    });
+
+    // Comprueba las actualizaciones al iniciar, sin bloquear la interfaz.
+    let startup_update_events = event_tx.clone();
+    let _ = thread::Builder::new()
+        .name("nemesis-updater-startup".into())
+        .spawn(move || check_for_updates(startup_update_events));
 
     let supervisor_events = event_tx.clone();
     let supervisor = thread::Builder::new()
@@ -385,6 +509,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     UiEvent::StartRejected(error) => {
                         ui_status = "ERROR".into();
                         log_lines.push_back(format!("No se pudo iniciar: {error}"));
+                    }
+                    UiEvent::UpdateStatus(message) => {
+                        if let Some(window) = ui_weak.upgrade() { window.set_update_status_text(message.into()); window.set_update_ready(false); }
+                    }
+                    UiEvent::UpdateDownloaded { version, path } => {
+                        if let Ok(mut slot) = update_path.lock() { *slot = Some(path); }
+                        if let Some(window) = ui_weak.upgrade() {
+                            window.set_update_status_text(format!("Nueva versión {version} descargada. Lista para instalar.").into());
+                            window.set_update_ready(true);
+                        }
                     }
                 }
             }
