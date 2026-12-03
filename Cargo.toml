@@ -1,0 +1,23 @@
+[package]
+name = "nemesis"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Gestor de bots externos de Minecraft"
+authors = ["Nemesis"]
+license = "MIT"
+
+[dependencies]
+ghast = { version = "0.5.1", default-features = false, features = ["v26_3", "libdeflate"] }
+slint = "1.19.1"
+sysinfo = "0.37"
+
+[build-dependencies]
+slint-build = "1.19.1"
+winresource = "0.1"
+
+[package.metadata.winresource]
+FileDescription = "Nemesis Minecraft Bot Manager"
+ProductName = "Nemesis"
+OriginalFilename = "nemesis.exe"
+ProductVersion = "0.1.0"

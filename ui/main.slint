@@ -1,0 +1,520 @@
+import { ScrollView } from "std-widgets.slint";
+
+component NavButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked();
+    height: 44px;
+    background: root.selected ? #351218 : #111116;
+    border-radius: 8px;
+
+    Rectangle {
+        x: 0px;
+        y: 7px;
+        width: 3px;
+        height: 30px;
+        background: root.selected ? #ef2737 : transparent;
+        border-radius: 2px;
+    }
+    Text {
+        x: 17px;
+        y: 0px;
+        width: parent.width - 26px;
+        height: parent.height;
+        text: root.label;
+        color: root.selected ? #ffffff : #9b9ba6;
+        font-family: "Segoe UI";
+        font-size: 14px;
+        font-weight: root.selected ? 650 : 450;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.clicked(); }
+    }
+}
+
+component InputField inherits Rectangle {
+    in property <string> label;
+    in-out property <string> value;
+    height: 66px;
+    background: transparent;
+
+    Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 18px;
+        text: root.label;
+        color: #a4a4af;
+        font-family: "Segoe UI";
+        font-size: 12px;
+        font-weight: 600;
+    }
+    Rectangle {
+        x: 0px;
+        y: 25px;
+        width: parent.width;
+        height: 39px;
+        background: #14141b;
+        border-width: 1px;
+        border-color: #30303a;
+        border-radius: 7px;
+        clip: true;
+        TextInput {
+            x: 11px;
+            y: 0px;
+            width: parent.width - 22px;
+            height: parent.height;
+            text <=> root.value;
+            color: #f0f0f3;
+            font-family: "Segoe UI";
+            font-size: 14px;
+            vertical-alignment: center;
+            selection-background-color: #8d1b27;
+            selection-foreground-color: #ffffff;
+        }
+    }
+}
+
+component PrimaryButton inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+    height: 42px;
+    background: #d51f30;
+    border-radius: 8px;
+    Text {
+        text: root.label;
+        color: #ffffff;
+        font-family: "Segoe UI";
+        font-size: 13px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: parent.width;
+        height: parent.height;
+    }
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.clicked(); }
+    }
+}
+
+component SecondaryButton inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+    height: 42px;
+    background: #25252e;
+    border-width: 1px;
+    border-color: #3a3a45;
+    border-radius: 8px;
+    Text {
+        text: root.label;
+        color: #e6e6eb;
+        font-family: "Segoe UI";
+        font-size: 13px;
+        font-weight: 650;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: parent.width;
+        height: parent.height;
+    }
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.clicked(); }
+    }
+}
+
+component MetricCard inherits Rectangle {
+    in property <string> caption;
+    in property <string> value;
+    in property <string> footnote;
+    in property <color> value-color: #ffffff;
+    background: #15151c;
+    border-width: 1px;
+    border-color: #282832;
+    border-radius: 11px;
+    Text {
+        x: 16px;
+        y: 13px;
+        text: root.caption;
+        color: #92929e;
+        font-family: "Segoe UI";
+        font-size: 11px;
+        font-weight: 650;
+    }
+    Text {
+        x: 16px;
+        y: 34px;
+        text: root.value;
+        color: root.value-color;
+        font-family: "Segoe UI";
+        font-size: 25px;
+        font-weight: 750;
+    }
+    Text {
+        x: 16px;
+        y: 73px;
+        text: root.footnote;
+        color: #6f6f7a;
+        font-family: "Segoe UI";
+        font-size: 10px;
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Nemesis";
+    width: 1180px;
+    height: 780px;
+    background: #0c0c10;
+
+    in-out property <string> server_host: "localhost";
+    in-out property <string> server_port: "25565";
+    in-out property <string> name_prefix: "Nemesis";
+    in-out property <string> bot_count: "10";
+    in-out property <string> join_delay: "1000";
+    in-out property <string> worker_count: "1";
+
+    in property <string> status_text: "LISTO";
+    in property <string> online_count_text: "0";
+    in property <string> total_count_text: "0";
+    in property <string> cpu_text: "0.0%";
+    in property <string> memory_text: "0 MB";
+    in property <string> bot_list_text: "Todavía no hay bots.";
+    in property <string> log_text: "Nemesis preparado. Esperando órdenes...";
+
+    property <string> page: "Dashboard";
+
+    callback start_requested(string, string, string, string, string, string);
+    callback stop_requested();
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 220px;
+        height: 100%;
+        background: #111116;
+        Rectangle {
+            x: 219px;
+            y: 0px;
+            width: 1px;
+            height: 100%;
+            background: #24242c;
+        }
+    }
+
+    Image {
+        x: 19px;
+        y: 18px;
+        width: 60px;
+        height: 60px;
+        source: @image-url("../assets/nemesis-logo.png");
+        image-fit: contain;
+    }
+    Text {
+        x: 87px;
+        y: 25px;
+        text: "NEMESIS";
+        color: #f3f3f5;
+        font-family: "Segoe UI";
+        font-size: 21px;
+        font-weight: 850;
+        letter-spacing: 1px;
+    }
+    Text {
+        x: 88px;
+        y: 49px;
+        text: "BOT CONTROL";
+        color: #777782;
+        font-family: "Segoe UI";
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+    }
+    Rectangle {
+        x: 20px;
+        y: 93px;
+        width: 180px;
+        height: 1px;
+        background: #292932;
+    }
+    Text {
+        x: 26px;
+        y: 117px;
+        text: "MENÚ PRINCIPAL";
+        color: #686873;
+        font-family: "Segoe UI";
+        font-size: 10px;
+        font-weight: 750;
+        letter-spacing: 1px;
+    }
+
+    NavButton {
+        x: 15px; y: 145px; width: 190px;
+        label: "Panel de control";
+        selected: root.page == "Dashboard";
+        clicked => { root.page = "Dashboard"; }
+    }
+    NavButton {
+        x: 15px; y: 197px; width: 190px;
+        label: "Bots";
+        selected: root.page == "Bots";
+        clicked => { root.page = "Bots"; }
+    }
+    NavButton {
+        x: 15px; y: 249px; width: 190px;
+        label: "Consola";
+        selected: root.page == "Console";
+        clicked => { root.page = "Console"; }
+    }
+    NavButton {
+        x: 15px; y: 301px; width: 190px;
+        label: "Información";
+        selected: root.page == "Info";
+        clicked => { root.page = "Info"; }
+    }
+
+    Rectangle {
+        x: 17px;
+        y: 685px;
+        width: 186px;
+        height: 70px;
+        background: #17171e;
+        border-width: 1px;
+        border-color: #2a2a34;
+        border-radius: 9px;
+        Text {
+            x: 12px; y: 10px;
+            text: "MOTOR DE CONEXIÓN";
+            color: #777782;
+            font-family: "Segoe UI";
+            font-size: 9px;
+            font-weight: 700;
+        }
+        Text {
+            x: 12px; y: 31px;
+            text: "GHAST  ·  26.3";
+            color: #e8e8ec;
+            font-family: "Segoe UI";
+            font-size: 12px;
+            font-weight: 700;
+        }
+        Rectangle {
+            x: 157px; y: 34px; width: 8px; height: 8px;
+            background: #df2635;
+            border-radius: 4px;
+        }
+    }
+
+    Rectangle {
+        x: 220px;
+        y: 0px;
+        width: 960px;
+        height: 74px;
+        background: #101015;
+        Rectangle { x: 0px; y: 73px; width: 960px; height: 1px; background: #25252e; }
+    }
+    Text {
+        x: 250px;
+        y: 25px;
+        text: root.page == "Dashboard" ? "PANEL DE CONTROL" : root.page == "Bots" ? "GESTIÓN DE BOTS" : root.page == "Console" ? "CONSOLA" : "INFORMACIÓN DEL SISTEMA";
+        color: #e8e8ed;
+        font-family: "Segoe UI";
+        font-size: 15px;
+        font-weight: 750;
+        letter-spacing: 0.6px;
+    }
+    Rectangle {
+        x: 1001px;
+        y: 18px;
+        width: 155px;
+        height: 36px;
+        background: #17171e;
+        border-width: 1px;
+        border-color: #33333d;
+        border-radius: 18px;
+        Rectangle {
+            x: 13px; y: 13px; width: 9px; height: 9px;
+            background: root.status_text == "EN LÍNEA" ? #41c77a : root.status_text == "ERROR" ? #ef3949 : #d48e3d;
+            border-radius: 5px;
+        }
+        Text {
+            x: 31px; y: 0px; width: 112px; height: 36px;
+            text: root.status_text;
+            color: #d7d7de;
+            font-family: "Segoe UI";
+            font-size: 10px;
+            font-weight: 750;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.page == "Dashboard": Rectangle {
+        x: 250px; y: 99px; width: 900px; height: 650px;
+        background: transparent;
+        Text {
+            x: 0px; y: 0px;
+            text: "Buenos días, operador.";
+            color: #f1f1f4;
+            font-family: "Segoe UI";
+            font-size: 25px;
+            font-weight: 750;
+        }
+        Text {
+            x: 0px; y: 34px;
+            text: "Controla las conexiones y supervisa el rendimiento de Nemesis.";
+            color: #898994;
+            font-family: "Segoe UI";
+            font-size: 12px;
+        }
+
+        MetricCard { x: 0px; y: 66px; width: 207px; height: 104px; caption: "BOTS CONECTADOS"; value: root.online_count_text; footnote: "Sesiones activas"; value-color: #f2f2f5; }
+        MetricCard { x: 218px; y: 66px; width: 207px; height: 104px; caption: "BOTS EN EL GRUPO"; value: root.total_count_text; footnote: "Objetivo actual"; value-color: #f2f2f5; }
+        MetricCard { x: 436px; y: 66px; width: 207px; height: 104px; caption: "CPU DEL PROCESO"; value: root.cpu_text; footnote: "Uso de Nemesis"; value-color: #ff626c; }
+        MetricCard { x: 654px; y: 66px; width: 207px; height: 104px; caption: "MEMORIA RAM"; value: root.memory_text; footnote: "Memoria del proceso"; value-color: #ff626c; }
+
+        Rectangle {
+            x: 0px; y: 188px; width: 520px; height: 438px;
+            background: #15151c;
+            border-width: 1px;
+            border-color: #292932;
+            border-radius: 11px;
+        }
+        Text {
+            x: 22px; y: 207px;
+            text: "NUEVA CONEXIÓN";
+            color: #f0f0f4;
+            font-family: "Segoe UI";
+            font-size: 13px;
+            font-weight: 750;
+            letter-spacing: 0.5px;
+        }
+        Text {
+            x: 22px; y: 230px;
+            text: "Servidor Java · Autenticación offline";
+            color: #858590;
+            font-family: "Segoe UI";
+            font-size: 11px;
+        }
+        InputField { x: 22px; y: 261px; width: 260px; label: "DIRECCIÓN DEL SERVIDOR"; value <=> root.server_host; }
+        InputField { x: 300px; y: 261px; width: 190px; label: "PUERTO"; value <=> root.server_port; }
+        InputField { x: 22px; y: 337px; width: 260px; label: "PREFIJO DE NOMBRES"; value <=> root.name_prefix; }
+        InputField { x: 300px; y: 337px; width: 190px; label: "CANTIDAD DE BOTS (1–100)"; value <=> root.bot_count; }
+        InputField { x: 22px; y: 413px; width: 260px; label: "INTERVALO ENTRE CONEXIONES (MS)"; value <=> root.join_delay; }
+        InputField { x: 300px; y: 413px; width: 190px; label: "TRABAJADORES (1–16)"; value <=> root.worker_count; }
+        Text {
+            x: 22px; y: 493px;
+            text: "Los bots entrarán como jugadores offline y permanecerán AFK.";
+            color: #7d7d88;
+            font-family: "Segoe UI";
+            font-size: 10px;
+        }
+        PrimaryButton {
+            x: 22px; y: 535px; width: 225px; label: "INICIAR BOTS";
+            clicked => { root.start_requested(root.server_host, root.server_port, root.name_prefix, root.bot_count, root.join_delay, root.worker_count); }
+        }
+        SecondaryButton {
+            x: 260px; y: 535px; width: 230px; label: "DETENER TODOS";
+            clicked => { root.stop_requested(); }
+        }
+
+        Rectangle {
+            x: 538px; y: 188px; width: 323px; height: 438px;
+            background: #15151c;
+            border-width: 1px;
+            border-color: #292932;
+            border-radius: 11px;
+        }
+        Text {
+            x: 558px; y: 207px;
+            text: "ACTIVIDAD RECIENTE";
+            color: #f0f0f4;
+            font-family: "Segoe UI";
+            font-size: 13px;
+            font-weight: 750;
+        }
+        Text {
+            x: 558px; y: 231px;
+            text: "Eventos del gestor y conexiones";
+            color: #858590;
+            font-family: "Segoe UI";
+            font-size: 10px;
+        }
+        ScrollView {
+            x: 555px; y: 258px; width: 286px; height: 345px;
+            content-width: 286px;
+            content-height: 1500px;
+            vertical-scrollbar-policy: always-on;
+            Text {
+                width: 270px;
+                height: 1500px;
+                text: root.log_text;
+                color: #b5b5bf;
+                font-family: "Consolas";
+                font-size: 10px;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if root.page == "Bots": Rectangle {
+        x: 250px; y: 104px; width: 900px; height: 640px;
+        background: transparent;
+        Text { x: 0px; y: 0px; text: "Jugadores administrados"; color: #f1f1f4; font-family: "Segoe UI"; font-size: 25px; font-weight: 750; }
+        Text { x: 0px; y: 38px; text: "Cada bot mantiene una sesión independiente con el servidor."; color: #898994; font-family: "Segoe UI"; font-size: 12px; }
+        Rectangle {
+            x: 0px; y: 78px; width: 860px; height: 545px;
+            background: #15151c; border-width: 1px; border-color: #292932; border-radius: 11px;
+        }
+        Text { x: 22px; y: 98px; text: "NOMBRE                                    ESTADO"; color: #858590; font-family: "Consolas"; font-size: 11px; font-weight: 700; }
+        Rectangle { x: 22px; y: 122px; width: 816px; height: 1px; background: #30303a; }
+        ScrollView {
+            x: 22px; y: 137px; width: 816px; height: 465px;
+            content-width: 816px;
+            content-height: 1800px;
+            vertical-scrollbar-policy: always-on;
+            Text { width: 790px; height: 1800px; text: root.bot_list_text; color: #d1d1d8; font-family: "Consolas"; font-size: 12px; wrap: word-wrap; }
+        }
+    }
+
+    if root.page == "Console": Rectangle {
+        x: 250px; y: 104px; width: 900px; height: 640px;
+        background: transparent;
+        Text { x: 0px; y: 0px; text: "Consola de eventos"; color: #f1f1f4; font-family: "Segoe UI"; font-size: 25px; font-weight: 750; }
+        Text { x: 0px; y: 38px; text: "Mensajes de conexión, errores y actividad del sistema."; color: #898994; font-family: "Segoe UI"; font-size: 12px; }
+        Rectangle { x: 0px; y: 78px; width: 860px; height: 545px; background: #101015; border-width: 1px; border-color: #292932; border-radius: 11px; }
+        ScrollView {
+            x: 18px; y: 96px; width: 824px; height: 505px;
+            content-width: 824px;
+            content-height: 1500px;
+            vertical-scrollbar-policy: always-on;
+            Text { width: 800px; height: 1500px; text: root.log_text; color: #c9c9d1; font-family: "Consolas"; font-size: 11px; wrap: word-wrap; }
+        }
+    }
+
+    if root.page == "Info": Rectangle {
+        x: 250px; y: 104px; width: 900px; height: 640px;
+        background: transparent;
+        Text { x: 0px; y: 0px; text: "Nemesis · primera versión"; color: #f1f1f4; font-family: "Segoe UI"; font-size: 25px; font-weight: 750; }
+        Text { x: 0px; y: 38px; text: "Gestor de bots externos para Minecraft Java Edition."; color: #898994; font-family: "Segoe UI"; font-size: 12px; }
+        Rectangle { x: 0px; y: 78px; width: 860px; height: 310px; background: #15151c; border-width: 1px; border-color: #292932; border-radius: 11px; }
+        Image { x: 28px; y: 105px; width: 150px; height: 150px; source: @image-url("../assets/nemesis-logo.png"); image-fit: contain; }
+        Text { x: 205px; y: 112px; text: "NEMESIS"; color: #f3f3f5; font-family: "Segoe UI"; font-size: 27px; font-weight: 850; letter-spacing: 1px; }
+        Text { x: 207px; y: 153px; text: "RUST  +  SLINT  +  GHAST"; color: #e54a55; font-family: "Segoe UI"; font-size: 12px; font-weight: 750; letter-spacing: 1px; }
+        Text { x: 207px; y: 190px; width: 580px; text: "Conexiones offline para Paper 26.3. Esta versión inicial crea bots AFK, muestra su estado y permite detener el grupo de forma ordenada."; color: #b0b0ba; font-family: "Segoe UI"; font-size: 13px; wrap: word-wrap; }
+        Text { x: 28px; y: 276px; text: "Versión 0.1.0"; color: #8c8c97; font-family: "Segoe UI"; font-size: 11px; }
+        Text { x: 28px; y: 300px; text: "Built with Slint · No es un producto oficial de Mojang o Microsoft."; color: #696974; font-family: "Segoe UI"; font-size: 10px; }
+        Rectangle { x: 0px; y: 411px; width: 860px; height: 150px; background: #15151c; border-width: 1px; border-color: #292932; border-radius: 11px; }
+        Text { x: 24px; y: 433px; text: "ESTADO DE DESARROLLO"; color: #f0f0f4; font-family: "Segoe UI"; font-size: 12px; font-weight: 750; }
+        Text { x: 24px; y: 463px; width: 805px; text: "• Conexión AFK y control de sesiones\n• Gestión de hasta 100 identidades por grupo\n• Movimiento y perfiles de comportamiento: pendientes para futuras versiones"; color: #a7a7b2; font-family: "Segoe UI"; font-size: 12px; wrap: word-wrap; }
+    }
+}
