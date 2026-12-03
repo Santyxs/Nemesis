@@ -504,17 +504,16 @@ export component MainWindow inherits Window {
     if root.page == "Info": Rectangle {
         x: 250px; y: 104px; width: 900px; height: 640px;
         background: transparent;
-        Text { x: 0px; y: 0px; text: "Nemesis · primera versión"; color: #f1f1f4; font-family: "Segoe UI"; font-size: 25px; font-weight: 750; }
-        Text { x: 0px; y: 38px; text: "Gestor de bots externos para Minecraft Java Edition."; color: #898994; font-family: "Segoe UI"; font-size: 12px; }
+        Text { x: 0px; y: 0px; text: "Nemesis"; color: #f1f1f4; font-family: "Segoe UI"; font-size: 25px; font-weight: 750; }
+        Text { x: 0px; y: 38px; text: "Gestor de bots externos para Minecraft."; color: #898994; font-family: "Segoe UI"; font-size: 12px; }
         Rectangle { x: 0px; y: 78px; width: 860px; height: 310px; background: #15151c; border-width: 1px; border-color: #292932; border-radius: 11px; }
-        Image { x: 28px; y: 105px; width: 150px; height: 150px; source: @image-url("../assets/nemesis-logo.png"); image-fit: contain; }
+        Image { x: 28px; y: 105px; width: 150px; height: 150px; source: @image-url("../assets/logo.png"); image-fit: contain; }
         Text { x: 205px; y: 112px; text: "NEMESIS"; color: #f3f3f5; font-family: "Segoe UI"; font-size: 27px; font-weight: 850; letter-spacing: 1px; }
         Text { x: 207px; y: 153px; text: "RUST  +  SLINT  +  GHAST"; color: #e54a55; font-family: "Segoe UI"; font-size: 12px; font-weight: 750; letter-spacing: 1px; }
-        Text { x: 207px; y: 190px; width: 580px; text: "Conexiones offline para Paper 26.3. Esta versión inicial crea bots AFK, muestra su estado y permite detener el grupo de forma ordenada."; color: #b0b0ba; font-family: "Segoe UI"; font-size: 13px; wrap: word-wrap; }
+        Text { x: 207px; y: 190px; width: 580px; text: "Conexiones offline para Paper 26.3. Esta versión crea bots AFK, muestra su estado y permite detener el grupo de forma ordenada."; color: #b0b0ba; font-family: "Segoe UI"; font-size: 13px; wrap: word-wrap; }
         Text { x: 28px; y: 276px; text: "Versión 0.1.0"; color: #8c8c97; font-family: "Segoe UI"; font-size: 11px; }
-        Text { x: 28px; y: 300px; text: "Built with Slint · No es un producto oficial de Mojang o Microsoft."; color: #696974; font-family: "Segoe UI"; font-size: 10px; }
         Rectangle { x: 0px; y: 411px; width: 860px; height: 150px; background: #15151c; border-width: 1px; border-color: #292932; border-radius: 11px; }
         Text { x: 24px; y: 433px; text: "ESTADO DE DESARROLLO"; color: #f0f0f4; font-family: "Segoe UI"; font-size: 12px; font-weight: 750; }
-        Text { x: 24px; y: 463px; width: 805px; text: "• Conexión AFK y control de sesiones\n• Gestión de hasta 100 identidades por grupo\n• Movimiento y perfiles de comportamiento: pendientes para futuras versiones"; color: #a7a7b2; font-family: "Segoe UI"; font-size: 12px; wrap: word-wrap; }
+        Text { x: 24px; y: 463px; width: 805px; text: "• Conexión AFK y control de sesiones\n• Gestión de hasta 100 identidades por grupo\n• Movimiento y perfiles de comportamiento"; color: #a7a7b2; font-family: "Segoe UI"; font-size: 12px; wrap: word-wrap; }
     }
 }
