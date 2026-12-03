@@ -288,6 +288,7 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ui = MainWindow::new()?;
+    ui.set_version_text(format!("Versión {}", env!("CARGO_PKG_VERSION")).into());
     let (command_tx, command_rx) = mpsc::channel::<SupervisorCommand>();
     let (event_tx, event_rx) = mpsc::channel::<UiEvent>();
 
