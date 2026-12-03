@@ -4,13 +4,20 @@ on:
   push:
     branches:
       - main
+    paths:
+      - 'Cargo.toml'
+      - 'build.rs'
+      - 'src/**'
+      - 'ui/**'
+      - 'assets/**'
+      - '.github/workflows/build.yml'
   pull_request:
     branches:
       - main
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: nemesis-windows-${{ github.ref }}
@@ -19,38 +26,68 @@ concurrency:
 jobs:
   build-windows:
     runs-on: windows-2025
-    permissions:
-      contents: write
 
     steps:
       - uses: actions/checkout@v7
         with:
-          persist-credentials: false
+          persist-credentials: true
 
-      - name: Read and validate version
+      # Every qualifying push to main receives the next patch version.
+      # The workflow commits the version bump with GITHUB_TOKEN; that commit
+      # does not recursively trigger another Actions run.
+      - name: Increment version for this main push
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         id: version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $cargoPath = 'Cargo.toml'
+          $cargo = Get-Content $cargoPath -Raw
+          if ($cargo -notmatch '(?m)^version\s*=\s*"([0-9]+)\.([0-9]+)\.([0-9]+)"') {
+            throw "Could not read package version from Cargo.toml."
+          }
+
+          $major = [int]$Matches[1]
+          $minor = [int]$Matches[2]
+          $patch = [int]$Matches[3]
+
+          if ($patch -lt 99) {
+            $patch++
+          } elseif ($minor -lt 99) {
+            $minor++
+            $patch = 0
+          } else {
+            $major++
+            $minor = 0
+            $patch = 0
+          }
+
+          $version = "$major.$minor.$patch"
+          $cargo = [regex]::Replace($cargo, '(?m)^(version\s*=\s*")[0-9]+\.[0-9]+\.[0-9]+("\s*)$', "`${1}$version`${2}", 1)
+          $cargo = [regex]::Replace($cargo, '(?m)^(ProductVersion\s*=\s*")[0-9]+\.[0-9]+\.[0-9]+("\s*)$', "`${1}$version`${2}", 1)
+          Set-Content -Path $cargoPath -Value $cargo -NoNewline
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml
+          git commit -m "chore: bump version to v$version [skip ci]"
+          git push origin HEAD:main
+
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Nemesis version: $version"
+
+      - name: Read version for non-release builds
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+        id: version_manual
         shell: pwsh
         run: |
           $cargo = Get-Content Cargo.toml -Raw
           if ($cargo -notmatch '(?m)^version\s*=\s*"([^"\r\n]+)"') {
             throw "Could not read package version from Cargo.toml."
           }
-
-          $version = $Matches[1]
-          if ($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
-            throw "Invalid version '$version'. Use MAJOR.MINOR.PATCH, for example 0.1.0."
-          }
-
-          $major = [int]$Matches[1]
-          $minor = [int]$Matches[2]
-          $patch = [int]$Matches[3]
-          if ($minor -gt 99 -or $patch -gt 99) {
-            throw "MINOR and PATCH must be between 0 and 99. The maximum 0.x version is 0.99.99; next is 1.0.0."
-          }
-
-          "version=$version" >> $env:GITHUB_OUTPUT
-          "tag=v$version" >> $env:GITHUB_OUTPUT
-          Write-Host "Nemesis version: $version"
+          "version=$($Matches[1])" >> $env:GITHUB_OUTPUT
 
       - name: Install Rust
         run: rustup toolchain install 1.100.1 --profile minimal
@@ -73,14 +110,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          gh release view $env:RELEASE_TAG --json tagName *> $null
-          if ($LASTEXITCODE -eq 0) {
-            Write-Host "Release $env:RELEASE_TAG already exists. Nothing to publish."
-            exit 0
-          }
-
           gh release create $env:RELEASE_TAG `
-            target/x86_64-pc-windows-msvc/release/Nemesis.exe `
-            --target $env:GITHUB_SHA `
+            target/x86_64-pc-windows-msvc/release/nemesis.exe `
+            --target (git rev-parse HEAD) `
             --title "Nemesis $env:RELEASE_TAG" `
             --generate-notes
