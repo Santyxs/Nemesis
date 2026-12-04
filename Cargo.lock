@@ -3477,7 +3477,7 @@ dependencies = [
 
 [[package]]
 name = "nemesis"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "ghast",
  "hickory-resolver",
