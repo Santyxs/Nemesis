@@ -1489,7 +1489,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         paused: bot_paused.get(name).copied().unwrap_or(false),
                     }
                 }).collect::<Vec<_>>();
-                window.set_bot_items(bot_items.into());
+                window.set_bot_items(std::rc::Rc::new(slint::VecModel::from(bot_items)).into());
                 window.set_log_text(log_lines.iter().cloned().collect::<Vec<_>>().join("\n").into());
             }
         },
