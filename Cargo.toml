@@ -9,8 +9,13 @@ license = "MIT"
 
 [dependencies]
 ghast = { version = "0.5.1", default-features = false, features = ["v26_3", "libdeflate"] }
+hickory-resolver = { version = "0.25.2", default-features = false, features = ["system-config", "tokio"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "rustls", "system-proxy"] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10.9"
 slint = "1.19.1"
 sysinfo = "0.37"
+tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
 
 [build-dependencies]
 slint-build = "1.19.1"
