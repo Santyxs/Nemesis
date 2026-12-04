@@ -1,6 +1,6 @@
 [package]
 name = "nemesis"
-version = "0.1.16"
+version = "0.1.19"
 edition = "2024"
 rust-version = "1.100"
 description = "Gestor de bots externos de Minecraft"
