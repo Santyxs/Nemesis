@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 
-// Paleta y tipografía centralizadas: cambiar un color aquí lo cambia en toda la app.
+// Paleta y tipografía centralizadas.
 global Theme {
     out property <color> bg: #0b0b0f;
     out property <color> sidebar: #101015;
@@ -529,7 +529,6 @@ export component MainWindow inherits Window {
                 x: 1px; y: 1px; width: 858px; height: 42px;
                 background: #18181f;
                 border-radius: 11px;
-                // Cuadrado inferior para que solo se redondeen las esquinas de arriba
                 Rectangle { x: 0px; y: 24px; width: parent.width; height: 18px; background: #18181f; }
             }
             Text { x: 22px; y: 14px; text: "NOMBRE                                    ESTADO"; color: Theme.muted; font-family: Theme.mono; font-size: 12px; font-weight: 700; }
@@ -574,18 +573,17 @@ export component MainWindow inherits Window {
         Text { x: 0px; y: 38px; text: "Actualizaciones y versión de Nemesis."; color: Theme.muted; font-family: Theme.font; font-size: 13px; }
 
         Card {
-            x: 0px; y: 78px; width: 860px; height: 292px;
+            x: 0px; y: 78px; width: 860px; height: 248px;
             Rectangle {
                 x: 0px; y: 18px; width: 4px; height: 44px;
                 background: Theme.accent;
                 border-radius: 2px;
             }
-            Text { x: 24px; y: 22px; text: "Actualizador integrado"; color: Theme.text; font-family: Theme.font; font-size: 16px; font-weight: 700; }
+            Text { x: 24px; y: 22px; text: "Sistema de actualización"; color: Theme.text; font-family: Theme.font; font-size: 16px; font-weight: 700; }
             Text { x: 24px; y: 50px; text: root.version_text; color: Theme.muted; font-family: Theme.font; font-size: 13px; }
             Rectangle { x: 24px; y: 100px; width: 812px; height: 1px; background: Theme.line; }
-            Text { x: 24px; y: 118px; width: 812px; height: 40px; text: "Nemesis descarga las Releases oficiales, verifica SHA-256 y conserva una copia anterior por si la nueva versión no arranca."; color: Theme.text-soft; font-family: Theme.font; font-size: 13px; wrap: word-wrap; }
             Rectangle {
-                x: 24px; y: 176px; width: 812px; height: 42px;
+                x: 24px; y: 120px; width: 812px; height: 42px;
                 background: Theme.inset;
                 border-width: 1px;
                 border-color: root.update_ready ? #1f4a33 : Theme.line;
@@ -594,22 +592,15 @@ export component MainWindow inherits Window {
                 Text { x: 34px; y: 0px; width: 765px; height: 42px; text: root.update_status_text; color: root.update_ready ? Theme.ok : Theme.text-soft; font-family: Theme.font; font-size: 12px; vertical-alignment: center; wrap: word-wrap; }
             }
             SecondaryButton {
-                x: 24px; y: 238px; width: 200px;
+                x: 24px; y: 182px; width: 200px;
                 label: "Buscar actualizaciones";
                 clicked => { root.check_updates_requested(); }
             }
             if root.update_ready: PrimaryButton {
-                x: 238px; y: 238px; width: 200px;
+                x: 238px; y: 182px; width: 200px;
                 label: "Instalar y reiniciar";
                 clicked => { root.install_update_requested(); }
             }
-        }
-
-        Card {
-            x: 0px; y: 394px; width: 860px; height: 140px;
-            Text { x: 24px; y: 22px; text: "Versionado automático"; color: Theme.text; font-family: Theme.font; font-size: 15px; font-weight: 700; }
-            Rectangle { x: 24px; y: 50px; width: 40px; height: 3px; background: Theme.accent; border-radius: 2px; }
-            Text { x: 24px; y: 68px; width: 810px; height: 55px; text: "Cada actualización publicada en main genera una nueva versión, compila el ejecutable de Windows y crea su tag y GitHub Release automáticamente."; color: Theme.text-soft; font-family: Theme.font; font-size: 13px; wrap: word-wrap; }
         }
     }
 }
