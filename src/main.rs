@@ -294,8 +294,21 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
 const GITHUB_REPO: &str = "Santyxs/Nemesis";
 
 fn run_powershell(script: &str) -> Result<String, String> {
-    let output = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+    let mut powershell = Command::new("powershell.exe");
+    powershell.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        script,
+    ]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        powershell.creation_flags(0x08000000);
+    }
+    let output = powershell
         .output()
         .map_err(|error| format!("No se pudo iniciar PowerShell: {error}"))?;
     if !output.status.success() {
