@@ -31,6 +31,7 @@ struct BotConfig {
     count: usize,
     join_delay_ms: u64,
     workers: usize,
+    auth_password: Option<String>,
 }
 
 enum SupervisorCommand {
@@ -78,10 +79,18 @@ struct AfkBehavior {
     paused: bool,
     join_reported: bool,
     dead_ticks: u32,
+    auth_password: Option<String>,
+    registration_attempted: bool,
+    login_attempted: bool,
 }
 
 impl AfkBehavior {
-    fn new(name: String, events: Sender<UiEvent>, controls: Receiver<BotControl>) -> Self {
+    fn new(
+        name: String,
+        events: Sender<UiEvent>,
+        controls: Receiver<BotControl>,
+        auth_password: Option<String>,
+    ) -> Self {
         Self {
             name,
             events,
@@ -89,6 +98,9 @@ impl AfkBehavior {
             paused: false,
             join_reported: false,
             dead_ticks: 0,
+            auth_password,
+            registration_attempted: false,
+            login_attempted: false,
         }
     }
 }
@@ -134,11 +146,50 @@ impl Behavior for AfkBehavior {
             }
         }
 
-        for message in &ctx.events().chat {
+        // Copy incoming chat before sending commands so the event borrow does
+        // not overlap the mutable TickContext used by ctx.chat().
+        let incoming_messages = ctx
+            .events()
+            .chat
+            .iter()
+            .map(|message| message.plain().to_string())
+            .collect::<Vec<_>>();
+
+        for message in incoming_messages {
             let _ = self.events.send(UiEvent::BotLog {
                 name: self.name.clone(),
-                message: format!("CHAT: {}", message.plain()),
+                message: format!("CHAT: {message}"),
             });
+
+            let Some(password) = self.auth_password.as_deref() else {
+                continue;
+            };
+
+            let normalized = message.to_lowercase();
+            let asks_to_register = normalized.contains("/register")
+                || normalized.contains("register")
+                || normalized.contains("registr");
+            let asks_to_login = normalized.contains("/login")
+                || normalized.contains("login")
+                || normalized.contains("log in")
+                || normalized.contains("inicia sesión")
+                || normalized.contains("iniciar sesión");
+
+            if asks_to_register && !self.registration_attempted {
+                ctx.chat(format!("/register {password} {password}"));
+                self.registration_attempted = true;
+                let _ = self.events.send(UiEvent::BotLog {
+                    name: self.name.clone(),
+                    message: "AuthMe: comando de registro enviado automáticamente.".into(),
+                });
+            } else if asks_to_login && !self.login_attempted {
+                ctx.chat(format!("/login {password}"));
+                self.login_attempted = true;
+                let _ = self.events.send(UiEvent::BotLog {
+                    name: self.name.clone(),
+                    message: "AuthMe: comando de inicio de sesión enviado automáticamente.".into(),
+                });
+            }
         }
 
         if self.paused {
@@ -178,6 +229,7 @@ fn validate_config(
     count: String,
     delay: String,
     workers: String,
+    auth_password: String,
 ) -> Result<BotConfig, String> {
     let host = host.trim().to_owned();
     if host.is_empty() || host.chars().any(char::is_whitespace) {
@@ -225,6 +277,12 @@ fn validate_config(
         return Err(format!("Los trabajadores deben estar entre 1 y {count} (máximo 16)."));
     }
 
+    let auth_password = auth_password.trim().to_owned();
+    if auth_password.chars().any(char::is_whitespace) {
+        return Err("La contraseña de AuthMe no puede contener espacios.".into());
+    }
+    let auth_password = (!auth_password.is_empty()).then_some(auth_password);
+
     for index in 1..=count {
         let username = format!("{prefix}{index}");
         if username.len() > MAX_USERNAME_LENGTH {
@@ -241,6 +299,7 @@ fn validate_config(
         count,
         join_delay_ms,
         workers,
+        auth_password,
     })
 }
 
@@ -332,6 +391,7 @@ fn spawn_managed_bot(
     address: SocketAddr,
     shared_chunks: &ghast::world::SharedChunks,
     events: &Sender<UiEvent>,
+    auth_password: Option<String>,
 ) -> Result<ManagedBot, String> {
     let account = Account::offline(&name)
         .map_err(|error| format!("No se pudo preparar la identidad offline de {name}: {error}"))?;
@@ -341,7 +401,12 @@ fn spawn_managed_bot(
     let bot_name = name.clone();
     let bot_events = events.clone();
     let handle = swarm.spawn(move |bot| async move {
-        let mut behavior = AfkBehavior::new(bot_name.clone(), bot_events.clone(), control_rx);
+        let mut behavior = AfkBehavior::new(
+            bot_name.clone(),
+            bot_events.clone(),
+            control_rx,
+            auth_password,
+        );
         let result = client.run_until(&mut behavior, bot.stopped()).await;
         let detail = match &result {
             Ok(end) => format!("Sesión finalizada: {end:?}"),
@@ -381,7 +446,14 @@ fn build_swarm(config: BotConfig, events: &Sender<UiEvent>) -> Result<ActiveSwar
 
     let mut bots = Vec::with_capacity(config.count);
     for name in names {
-        match spawn_managed_bot(&swarm, name, address, &shared_chunks, events) {
+        match spawn_managed_bot(
+            &swarm,
+            name,
+            address,
+            &shared_chunks,
+            events,
+            config.auth_password.clone(),
+        ) {
             Ok(bot) => bots.push(bot),
             Err(error) => {
                 let _ = swarm.shutdown(Duration::from_secs(2));
@@ -473,6 +545,7 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
                             group.address,
                             &group.shared_chunks,
                             &events,
+                            group.config.auth_password.clone(),
                         );
                         match replacement {
                             Ok(bot) => {
@@ -1241,7 +1314,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .spawn(move || supervisor_loop(command_rx, supervisor_events))?;
 
     let start_sender = command_tx.clone();
-    ui.on_start_requested(move |host, port, prefix, count, delay, workers| {
+    ui.on_start_requested(move |host, port, prefix, count, delay, workers, auth_password| {
         match validate_config(
             host.to_string(),
             port.to_string(),
@@ -1249,6 +1322,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             count.to_string(),
             delay.to_string(),
             workers.to_string(),
+            auth_password.to_string(),
         ) {
             Ok(config) => {
                 let _ = start_sender.send(SupervisorCommand::Start(config));

@@ -116,6 +116,57 @@ component InputField inherits Rectangle {
     }
 }
 
+component SecretInputField inherits Rectangle {
+    in property <string> label;
+    in-out property <string> value;
+    callback accepted();
+    height: 68px;
+    background: transparent;
+
+    Text {
+        x: 2px;
+        y: 0px;
+        width: parent.width;
+        height: 18px;
+        text: root.label;
+        color: Theme.muted;
+        font-family: Theme.font;
+        font-size: 12px;
+        font-weight: 600;
+        overflow: elide;
+    }
+    Rectangle {
+        x: 0px;
+        y: 24px;
+        width: parent.width;
+        height: 40px;
+        background: ti.has-focus ? #17171f : Theme.inset;
+        border-width: 1px;
+        border-color: ti.has-focus ? Theme.accent : Theme.line-strong;
+        border-radius: 8px;
+        clip: true;
+        TouchArea {
+            mouse-cursor: text;
+            clicked => { ti.focus(); }
+        }
+        ti := TextInput {
+            x: 12px;
+            width: parent.width - 24px;
+            height: parent.height;
+            text <=> root.value;
+            color: Theme.text;
+            font-family: Theme.font;
+            font-size: 14px;
+            vertical-alignment: center;
+            selection-background-color: Theme.accent-deep;
+            selection-foreground-color: #ffffff;
+            single-line: true;
+            input-type: password;
+            accepted => { root.accepted(); }
+        }
+    }
+}
+
 component PrimaryButton inherits Rectangle {
     in property <string> label;
     callback clicked();
@@ -402,6 +453,7 @@ export component MainWindow inherits Window {
     in-out property <string> bot_count: "10";
     in-out property <string> join_delay: "1000";
     in-out property <string> worker_count: "1";
+    in-out property <string> auth_password: "";
 
     in property <string> version_text: "Versión";
     in property <string> status_text: "LISTO";
@@ -424,7 +476,7 @@ export component MainWindow inherits Window {
         || root.status_text == "DETENIDO" || root.status_text == "Detenido";
     property <bool> status_ok: root.status_text == "EN LÍNEA" || root.status_text == "En línea";
 
-    callback start_requested(string, string, string, string, string, string);
+    callback start_requested(string, string, string, string, string, string, string);
     callback stop_requested();
     callback bot_action(string, string);
     callback bot_chat(string, string);
@@ -433,7 +485,7 @@ export component MainWindow inherits Window {
     callback install_update_requested();
 
     function start() {
-        root.start_requested(root.server_host, root.server_port, root.name_prefix, root.bot_count, root.join_delay, root.worker_count);
+        root.start_requested(root.server_host, root.server_port, root.name_prefix, root.bot_count, root.join_delay, root.worker_count, root.auth_password);
     }
 
     // ───────── Barra lateral ─────────
@@ -834,6 +886,31 @@ export component MainWindow inherits Window {
                 x: 238px; y: 182px; width: 200px;
                 label: "Instalar y reiniciar";
                 clicked => { root.install_update_requested(); }
+            }
+        }
+
+        Card {
+            x: 0px; y: 348px; width: parent.width; height: 190px;
+            Rectangle {
+                x: 0px; y: 18px; width: 4px; height: 44px;
+                background: Theme.accent;
+                border-radius: 2px;
+            }
+            Text { x: 24px; y: 22px; text: "Autenticación AuthMe"; color: Theme.text; font-family: Theme.font; font-size: 16px; font-weight: 700; }
+            Text {
+                x: 24px; y: 52px; width: parent.width - 48px; height: 36px;
+                text: "Nemesis responderá automáticamente a las solicitudes de /register y /login. Déjalo vacío para desactivar esta función.";
+                color: Theme.muted; font-family: Theme.font; font-size: 12px; wrap: word-wrap;
+            }
+            SecretInputField {
+                x: 24px; y: 100px; width: 360px;
+                label: "Contraseña compartida de los bots";
+                value <=> root.auth_password;
+            }
+            Text {
+                x: 410px; y: 124px; width: parent.width - 434px; height: 38px;
+                text: "Se aplicará al próximo grupo de bots que inicies.";
+                color: Theme.faint; font-family: Theme.font; font-size: 11px; wrap: word-wrap;
             }
         }
     }
