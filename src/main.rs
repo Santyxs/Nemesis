@@ -1,7 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-use ghast::{Account, Behavior, BotHandle, Client, ClientError, GameVersion, SessionEnd, Swarm, TickContext};
-use hickory_resolver::{proto::rr::RData, TokioResolver};
+use ghast::{connect::TargetAddr, Account, Behavior, BotHandle, Client, ClientError, GameVersion, SessionEnd, Swarm, TickContext};
+use hickory_resolver::TokioResolver;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use slint::ComponentHandle;
@@ -193,15 +193,7 @@ fn resolve_minecraft_srv(host: &str) -> Result<Option<(String, u16)>, String> {
 
     let records: Vec<(u16, u16, u16, String)> = lookup
         .iter()
-        .filter_map(|record| match record {
-            RData::SRV(srv) => Some((
-                srv.priority(),
-                srv.weight(),
-                srv.port(),
-                srv.target().to_utf8(),
-            )),
-            _ => None,
-        })
+        .map(|srv| (srv.priority(), srv.weight(), srv.port(), srv.target().to_utf8()))
         .collect();
 
     if records.is_empty() {
@@ -249,18 +241,15 @@ fn resolve_server_address(host: &str, port: u16) -> Result<SocketAddr, String> {
 
     // Minecraft SRV lookup applies to the default port. A custom port entered
     // by the user must always take precedence over DNS SRV records.
-    if port == 25565 && host.contains('.') {
-        if let Some((srv_host, srv_port)) = resolve_minecraft_srv(host)? {
-            return (srv_host.as_str(), srv_port)
-                .to_socket_addrs()
-                .map_err(|error| {
-                    format!("No se pudo resolver el destino SRV '{srv_host}': {error}")
-                })?
-                .next()
-                .ok_or_else(|| {
-                    format!("El destino SRV '{srv_host}' no tiene direcciones IP.")
-                });
-        }
+    if port == 25565
+        && host.contains('.')
+        && let Some((srv_host, srv_port)) = resolve_minecraft_srv(host)?
+    {
+        return (srv_host.as_str(), srv_port)
+            .to_socket_addrs()
+            .map_err(|error| format!("No se pudo resolver el destino SRV '{srv_host}': {error}"))?
+            .next()
+            .ok_or_else(|| format!("El destino SRV '{srv_host}' no tiene direcciones IP."));
     }
 
     (host, port)
@@ -281,7 +270,8 @@ fn build_swarm(config: BotConfig, events: &Sender<UiEvent>) -> Result<ActiveSwar
         let account = Account::offline(&name).map_err(|e| {
             format!("No se pudo preparar la identidad offline de {name}: {e}")
         })?;
-        let client = Client::new(address, GameVersion::V26_3, account).shared_chunks(&shared_chunks);
+        let client = Client::new(TargetAddr::Ip(address), GameVersion::V26_3, account)
+            .shared_chunks(&shared_chunks);
         names.push(name.clone());
         clients.push((name, client));
     }
@@ -1082,6 +1072,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut startup_ack_pending = startup_ack;
     let refresh_timer = slint::Timer::default();
+    let timer_package = update_package.clone();
     refresh_timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(500),
@@ -1157,7 +1148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     UiEvent::UpdateStatus { .. } => {}
                     UiEvent::UpdateDownloaded { generation, version, path, sha256 } if generation >= latest_update_generation => {
                         latest_update_generation = generation;
-                        if let Ok(mut slot) = update_package.lock()
+                        if let Ok(mut slot) = timer_package.lock()
                             && let Some(previous) = slot.replace(DownloadedUpdate {
                                 version: version.clone(),
                                 path,
