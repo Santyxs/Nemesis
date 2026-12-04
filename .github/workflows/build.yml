@@ -87,11 +87,9 @@ jobs:
           $cargo = [regex]::Replace($cargo, '(?m)^(version\s*=\s*")[0-9]+\.[0-9]+\.[0-9]+("\s*)$', "`${1}$version`${2}", 1)
           $cargo = [regex]::Replace($cargo, '(?m)^(ProductVersion\s*=\s*")[0-9]+\.[0-9]+\.[0-9]+("\s*)$', "`${1}$version`${2}", 1)
           Set-Content -Path $cargoPath -Value $cargo -NoNewline
-          cargo +1.100.1 generate-lockfile
-
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Cargo.toml Cargo.lock
+          git add Cargo.toml
           git commit -m "chore: bump version to v$version [skip ci]"
           $versionCommit = (git rev-parse HEAD).Trim()
           git push origin HEAD:main
@@ -115,7 +113,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build Nemesis
-        run: cargo +1.100.1 build --locked --release --target x86_64-pc-windows-msvc
+        run: cargo +1.100.1 build --release --target x86_64-pc-windows-msvc
 
       - uses: actions/upload-artifact@v7
         with:
