@@ -297,7 +297,7 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
 
 const GITHUB_REPO: &str = "Santyxs/Nemesis";
 
-fn run_powershell(script: &str) -> Result<String, String> {
+fn powershell_command(script: &str) -> Command {
     let mut powershell = Command::new("powershell.exe");
     powershell.args([
         "-NoProfile",
@@ -312,7 +312,11 @@ fn run_powershell(script: &str) -> Result<String, String> {
         use std::os::windows::process::CommandExt;
         powershell.creation_flags(0x08000000);
     }
-    let output = powershell
+    powershell
+}
+
+fn run_powershell(script: &str) -> Result<String, String> {
+    let output = powershell_command(script)
         .output()
         .map_err(|error| format!("No se pudo iniciar PowerShell: {error}"))?;
     if !output.status.success() {
@@ -395,14 +399,7 @@ while (Get-Process -Id $processId -ErrorAction SilentlyContinue) {{ Start-Sleep 
 Move-Item -LiteralPath $source -Destination $destination -Force
 Start-Process -FilePath $destination
 "#, pid=pid, downloaded=downloaded.replace('\'', "''"), current=current.replace('\'', "''"));
-    let mut updater = Command::new("powershell.exe");
-    updater.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        updater.creation_flags(0x08000000);
-    }
-    let launch = updater.spawn();
+    let launch = powershell_command(&script).spawn();
     match launch {
         Ok(_) => {
             let _ = events.send(UiEvent::UpdateMessage("Instalando la actualización y reiniciando Nemesis...".into()));
