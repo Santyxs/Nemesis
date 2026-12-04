@@ -6,7 +6,7 @@ fn main() {
 
     if std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default() == "windows" {
         let mut resource = winresource::WindowsResource::new();
-        resource.set_icon("assets/nemesis.ico");
+        resource.set_icon("assets/logo.png");
         resource
             .compile()
             .expect("No se pudo insertar el icono de Nemesis en el ejecutable");
