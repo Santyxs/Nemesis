@@ -239,7 +239,7 @@ component BotCard inherits Rectangle {
     callback send_chat(string);
     property <string> chat_draft: "";
 
-    width: parent.width;
+    width: 100%;
     height: root.expanded ? 350px : 72px;
     background: root.expanded ? #191920 : Theme.surface;
     border-width: 1px;
