@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 
-// Paleta y tipografía centralizadas.
+// Paleta y tipografía centralizada.
 global Theme {
     out property <color> bg: #0b0b0f;
     out property <color> sidebar: #101015;
@@ -67,6 +67,7 @@ component Card inherits Rectangle {
 component InputField inherits Rectangle {
     in property <string> label;
     in-out property <string> value;
+    callback accepted();
     height: 68px;
     background: transparent;
 
@@ -80,6 +81,7 @@ component InputField inherits Rectangle {
         font-family: Theme.font;
         font-size: 12px;
         font-weight: 600;
+        overflow: elide;
     }
     Rectangle {
         x: 0px;
@@ -93,6 +95,10 @@ component InputField inherits Rectangle {
         clip: true;
         animate border-color { duration: 140ms; }
         animate background { duration: 140ms; }
+        TouchArea {
+            mouse-cursor: text;
+            clicked => { ti.focus(); }
+        }
         ti := TextInput {
             x: 12px;
             width: parent.width - 24px;
@@ -104,6 +110,8 @@ component InputField inherits Rectangle {
             vertical-alignment: center;
             selection-background-color: Theme.accent-deep;
             selection-foreground-color: #ffffff;
+            single-line: true;
+            accepted => { root.accepted(); }
         }
     }
 }
@@ -181,6 +189,8 @@ component MetricCard inherits Rectangle {
     Text {
         x: 16px;
         y: 16px;
+        width: parent.width - 32px;
+        overflow: elide;
         text: root.caption;
         color: Theme.muted;
         font-family: Theme.font;
@@ -190,6 +200,8 @@ component MetricCard inherits Rectangle {
     Text {
         x: 16px;
         y: 38px;
+        width: parent.width - 32px;
+        overflow: elide;
         text: root.value;
         color: root.value-color;
         font-family: Theme.font;
@@ -211,6 +223,9 @@ export component MainWindow inherits Window {
     width: 1180px;
     height: 780px;
     background: Theme.bg;
+    icon: @image-url("../assets/logo.png");
+    min-width: 1100px;
+    min-height: 740px;
 
     in-out property <string> server_host: "localhost";
     in-out property <string> server_port: "25565";
@@ -231,11 +246,21 @@ export component MainWindow inherits Window {
     in-out property <bool> update_ready: false;
 
     property <string> page: "Dashboard";
+    property <length> cw: root.width - 280px;
+    property <length> mw: (root.cw - 33px) / 4;
+    property <bool> status_bad: root.status_text == "ERROR" || root.status_text == "Error"
+        || root.status_text == "DESCONECTADO" || root.status_text == "Desconectado"
+        || root.status_text == "DETENIDO" || root.status_text == "Detenido";
+    property <bool> status_ok: root.status_text == "EN LÍNEA" || root.status_text == "En línea";
 
     callback start_requested(string, string, string, string, string, string);
     callback stop_requested();
     callback check_updates_requested();
     callback install_update_requested();
+
+    function start() {
+        root.start_requested(root.server_host, root.server_port, root.name_prefix, root.bot_count, root.join_delay, root.worker_count);
+    }
 
     // ───────── Barra lateral ─────────
     Rectangle {
@@ -324,7 +349,7 @@ export component MainWindow inherits Window {
 
     Card {
         x: 15px;
-        y: 683px;
+        y: root.height - 97px;
         width: 190px;
         height: 72px;
         background: #14141a;
@@ -356,11 +381,11 @@ export component MainWindow inherits Window {
     Rectangle {
         x: 220px;
         y: 0px;
-        width: 960px;
+        width: root.width - 220px;
         height: 74px;
         background: Theme.sidebar;
         Rectangle {
-            x: 0px; y: 73px; width: 960px; height: 1px;
+            x: 0px; y: 73px; width: parent.width; height: 1px;
             background: @linear-gradient(90deg, #e5303f66 0%, #26262f 45%, #26262f 100%);
         }
     }
@@ -382,23 +407,23 @@ export component MainWindow inherits Window {
         font-size: 12px;
     }
     Rectangle {
-        x: 1016px;
+        x: root.width - 176px;
         y: 19px;
-        width: 140px;
+        width: 156px;
         height: 36px;
-        background: root.status_text == "EN LÍNEA" ? #12261c : root.status_text == "ERROR" ? #2c1218 : #2a2012;
+        background: root.status_ok ? #12261c : root.status_bad ? #2c1218 : #2a2012;
         border-width: 1px;
-        border-color: root.status_text == "EN LÍNEA" ? #1f4a33 : root.status_text == "ERROR" ? #5a1f29 : #4a3a1c;
+        border-color: root.status_ok ? #1f4a33 : root.status_bad ? #5a1f29 : #4a3a1c;
         border-radius: 18px;
         Rectangle {
             x: 14px; y: 14px; width: 8px; height: 8px;
-            background: root.status_text == "EN LÍNEA" ? Theme.ok : root.status_text == "ERROR" ? Theme.accent : Theme.warn;
+            background: root.status_ok ? Theme.ok : root.status_bad ? Theme.accent : Theme.warn;
             border-radius: 4px;
         }
         Text {
-            x: 30px; y: 0px; width: 104px; height: 36px;
+            x: 30px; y: 0px; width: 118px; height: 36px; overflow: elide;
             text: root.status_text;
-            color: Theme.text;
+            color: root.status_ok ? #8fe3b5 : root.status_bad ? #ff7a85 : #f0c77a;
             font-family: Theme.font;
             font-size: 12px;
             font-weight: 700;
@@ -408,7 +433,7 @@ export component MainWindow inherits Window {
 
     // ───────── Panel de control ─────────
     if root.page == "Dashboard": Rectangle {
-        x: 250px; y: 99px; width: 900px; height: 650px;
+        x: 250px; y: 99px; width: root.cw; height: root.height - 130px;
         background: transparent;
         Text {
             x: 0px; y: 0px;
@@ -426,13 +451,13 @@ export component MainWindow inherits Window {
             font-size: 13px;
         }
 
-        MetricCard { x: 0px; y: 70px; width: 207px; height: 108px; caption: "Bots conectados"; value: root.online_count_text; footnote: "Sesiones activas"; value-color: Theme.ok; }
-        MetricCard { x: 218px; y: 70px; width: 207px; height: 108px; caption: "Bots en el grupo"; value: root.total_count_text; footnote: "Objetivo actual"; }
-        MetricCard { x: 436px; y: 70px; width: 207px; height: 108px; caption: "CPU del proceso"; value: root.cpu_text; footnote: "Uso de Nemesis"; }
-        MetricCard { x: 654px; y: 70px; width: 207px; height: 108px; caption: "Memoria RAM"; value: root.memory_text; footnote: "Memoria del proceso"; }
+        MetricCard { x: 0px; y: 70px; width: root.mw; height: 108px; caption: "Bots conectados"; value: root.online_count_text; footnote: "Sesiones activas"; value-color: Theme.ok; }
+        MetricCard { x: root.mw + 11px; y: 70px; width: root.mw; height: 108px; caption: "Bots en el grupo"; value: root.total_count_text; footnote: "Objetivo actual"; }
+        MetricCard { x: (root.mw + 11px) * 2; y: 70px; width: root.mw; height: 108px; caption: "CPU del proceso"; value: root.cpu_text; footnote: "Uso de Nemesis"; }
+        MetricCard { x: (root.mw + 11px) * 3; y: 70px; width: root.mw; height: 108px; caption: "Memoria RAM"; value: root.memory_text; footnote: "Memoria del proceso"; }
 
         Card {
-            x: 0px; y: 194px; width: 520px; height: 432px;
+            x: 0px; y: 194px; width: 540px; height: max(432px, root.height - 348px);
             Text {
                 x: 24px; y: 20px;
                 text: "Nueva conexión";
@@ -448,14 +473,14 @@ export component MainWindow inherits Window {
                 font-family: Theme.font;
                 font-size: 12px;
             }
-            Rectangle { x: 24px; y: 72px; width: 472px; height: 1px; background: Theme.line; }
+            Rectangle { x: 24px; y: 72px; width: parent.width - 48px; height: 1px; background: Theme.line; }
 
-            InputField { x: 24px; y: 90px; width: 270px; label: "Dirección del servidor"; value <=> root.server_host; }
-            InputField { x: 310px; y: 90px; width: 186px; label: "Puerto"; value <=> root.server_port; }
-            InputField { x: 24px; y: 168px; width: 270px; label: "Prefijo de nombres"; value <=> root.name_prefix; }
-            InputField { x: 310px; y: 168px; width: 186px; label: "Cantidad de bots (1–100)"; value <=> root.bot_count; }
-            InputField { x: 24px; y: 246px; width: 270px; label: "Intervalo entre conexiones (ms)"; value <=> root.join_delay; }
-            InputField { x: 310px; y: 246px; width: 186px; label: "Trabajadores (1–16)"; value <=> root.worker_count; }
+            InputField { x: 24px; y: 90px; width: 282px; label: "Dirección del servidor"; value <=> root.server_host; accepted => { root.start(); } }
+            InputField { x: 330px; y: 90px; width: parent.width - 354px; label: "Puerto"; value <=> root.server_port; accepted => { root.start(); } }
+            InputField { x: 24px; y: 168px; width: 282px; label: "Prefijo de nombres"; value <=> root.name_prefix; accepted => { root.start(); } }
+            InputField { x: 330px; y: 168px; width: parent.width - 354px; label: "Cantidad de bots (1–100)"; value <=> root.bot_count; accepted => { root.start(); } }
+            InputField { x: 24px; y: 246px; width: 282px; label: "Intervalo entre conexiones (ms)"; value <=> root.join_delay; accepted => { root.start(); } }
+            InputField { x: 330px; y: 246px; width: parent.width - 354px; label: "Trabajadores (1–16)"; value <=> root.worker_count; accepted => { root.start(); } }
 
             Text {
                 x: 24px; y: 330px;
@@ -465,17 +490,17 @@ export component MainWindow inherits Window {
                 font-size: 12px;
             }
             PrimaryButton {
-                x: 24px; y: 366px; width: 230px; label: "Iniciar bots";
-                clicked => { root.start_requested(root.server_host, root.server_port, root.name_prefix, root.bot_count, root.join_delay, root.worker_count); }
+                x: 24px; y: 366px; width: 240px; label: "Iniciar bots";
+                clicked => { root.start(); }
             }
             SecondaryButton {
-                x: 270px; y: 366px; width: 226px; label: "Detener todos";
+                x: 288px; y: 366px; width: parent.width - 312px; label: "Detener todos";
                 clicked => { root.stop_requested(); }
             }
         }
 
         Card {
-            x: 538px; y: 194px; width: 323px; height: 432px;
+            x: 558px; y: 194px; width: root.cw - 558px; height: max(432px, root.height - 348px);
             Text {
                 x: 20px; y: 20px;
                 text: "Actividad reciente";
@@ -486,26 +511,28 @@ export component MainWindow inherits Window {
             }
             Text {
                 x: 20px; y: 44px;
+                width: parent.width - 40px;
+                overflow: elide;
                 text: "Eventos del gestor y conexiones";
                 color: Theme.muted;
                 font-family: Theme.font;
                 font-size: 12px;
             }
             Rectangle {
-                x: 14px; y: 76px; width: 295px; height: 342px;
+                x: 14px; y: 76px; width: parent.width - 28px; height: parent.height - 90px;
                 background: Theme.inset;
                 border-width: 1px;
                 border-color: Theme.line;
                 border-radius: 9px;
                 clip: true;
-                ScrollView {
-                    x: 8px; y: 8px; width: 279px; height: 326px;
-                    content-width: 279px;
-                    content-height: 1500px;
-                    vertical-scrollbar-policy: always-on;
-                    Text {
-                        width: 258px;
-                        height: 1500px;
+                dash_sv := ScrollView {
+                    x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px;
+                    content-width: self.width;
+                    content-height: max(dash_log.preferred-height + 8px, self.height);
+                    vertical-scrollbar-policy: as-needed;
+                    dash_log := Text {
+                        width: dash_sv.width - 18px;
+                        height: self.preferred-height;
                         text: root.log_text;
                         color: Theme.text-soft;
                         font-family: Theme.mono;
@@ -519,77 +546,77 @@ export component MainWindow inherits Window {
 
     // ───────── Bots ─────────
     if root.page == "Bots": Rectangle {
-        x: 250px; y: 104px; width: 900px; height: 640px;
+        x: 250px; y: 104px; width: root.cw; height: root.height - 134px;
         background: transparent;
         Text { x: 0px; y: 0px; text: "Bots administrados"; color: Theme.text; font-family: Theme.font; font-size: 26px; font-weight: 750; }
         Text { x: 0px; y: 38px; text: "Cada bot mantiene una sesión independiente con el servidor."; color: Theme.muted; font-family: Theme.font; font-size: 13px; }
         Card {
-            x: 0px; y: 78px; width: 860px; height: 545px;
+            x: 0px; y: 78px; width: parent.width; height: parent.height - 78px - 26px;
             Rectangle {
-                x: 1px; y: 1px; width: 858px; height: 42px;
+                x: 1px; y: 1px; width: parent.width - 2px; height: 42px;
                 background: #18181f;
                 border-radius: 11px;
                 Rectangle { x: 0px; y: 24px; width: parent.width; height: 18px; background: #18181f; }
             }
             Text { x: 22px; y: 14px; text: "NOMBRE                                    ESTADO"; color: Theme.muted; font-family: Theme.mono; font-size: 12px; font-weight: 700; }
-            Rectangle { x: 1px; y: 43px; width: 858px; height: 1px; background: Theme.line; }
-            ScrollView {
-                x: 22px; y: 58px; width: 816px; height: 465px;
-                content-width: 816px;
-                content-height: 1800px;
-                vertical-scrollbar-policy: always-on;
-                Text { width: 790px; height: 1800px; text: root.bot_list_text; color: Theme.text-soft; font-family: Theme.mono; font-size: 13px; wrap: word-wrap; }
+            Rectangle { x: 1px; y: 43px; width: parent.width - 2px; height: 1px; background: Theme.line; }
+            bots_sv := ScrollView {
+                x: 22px; y: 58px; width: parent.width - 44px; height: parent.height - 80px;
+                content-width: self.width;
+                content-height: max(bots_list.preferred-height + 8px, self.height);
+                vertical-scrollbar-policy: as-needed;
+                bots_list := Text { width: bots_sv.width - 20px; height: self.preferred-height; text: root.bot_list_text; color: Theme.text-soft; font-family: Theme.mono; font-size: 13px; wrap: word-wrap; }
             }
         }
     }
 
     // ───────── Consola ─────────
     if root.page == "Console": Rectangle {
-        x: 250px; y: 104px; width: 900px; height: 640px;
+        x: 250px; y: 104px; width: root.cw; height: root.height - 134px;
         background: transparent;
         Text { x: 0px; y: 0px; text: "Consola de eventos"; color: Theme.text; font-family: Theme.font; font-size: 26px; font-weight: 750; }
         Text { x: 0px; y: 38px; text: "Mensajes de conexión, errores y actividad del sistema."; color: Theme.muted; font-family: Theme.font; font-size: 13px; }
         Card {
-            x: 0px; y: 78px; width: 860px; height: 545px;
+            x: 0px; y: 78px; width: parent.width; height: parent.height - 78px - 26px;
             background: Theme.inset;
             Rectangle { x: 18px; y: 17px; width: 8px; height: 8px; background: Theme.accent; border-radius: 4px; }
             Text { x: 34px; y: 10px; height: 22px; text: "Registro en vivo"; color: Theme.muted; font-family: Theme.font; font-size: 12px; font-weight: 600; vertical-alignment: center; }
-            Rectangle { x: 1px; y: 41px; width: 858px; height: 1px; background: Theme.line; }
-            ScrollView {
-                x: 18px; y: 54px; width: 824px; height: 477px;
-                content-width: 824px;
-                content-height: 1500px;
-                vertical-scrollbar-policy: always-on;
-                Text { width: 800px; height: 1500px; text: root.log_text; color: Theme.text-soft; font-family: Theme.mono; font-size: 12px; wrap: word-wrap; }
+            Rectangle { x: 1px; y: 41px; width: parent.width - 2px; height: 1px; background: Theme.line; }
+            con_sv := ScrollView {
+                x: 18px; y: 54px; width: parent.width - 36px; height: parent.height - 68px;
+                content-width: self.width;
+                content-height: max(con_log.preferred-height + 8px, self.height);
+                vertical-scrollbar-policy: as-needed;
+                con_log := Text { width: con_sv.width - 20px; height: self.preferred-height; text: root.log_text; color: Theme.text-soft; font-family: Theme.mono; font-size: 12px; wrap: word-wrap; }
             }
         }
     }
 
     // ───────── Ajustes ─────────
     if root.page == "Settings": Rectangle {
-        x: 250px; y: 104px; width: 900px; height: 640px;
+        x: 250px; y: 104px; width: root.cw; height: root.height - 134px;
         background: transparent;
         Text { x: 0px; y: 0px; text: "Ajustes"; color: Theme.text; font-family: Theme.font; font-size: 26px; font-weight: 750; }
         Text { x: 0px; y: 38px; text: "Actualizaciones y versión de Nemesis."; color: Theme.muted; font-family: Theme.font; font-size: 13px; }
 
         Card {
-            x: 0px; y: 78px; width: 860px; height: 248px;
+            x: 0px; y: 78px; width: parent.width; height: 248px;
             Rectangle {
                 x: 0px; y: 18px; width: 4px; height: 44px;
                 background: Theme.accent;
                 border-radius: 2px;
             }
             Text { x: 24px; y: 22px; text: "Sistema de actualización"; color: Theme.text; font-family: Theme.font; font-size: 16px; font-weight: 700; }
-            Text { x: 24px; y: 50px; text: root.version_text; color: Theme.muted; font-family: Theme.font; font-size: 13px; }
-            Rectangle { x: 24px; y: 100px; width: 812px; height: 1px; background: Theme.line; }
+            Text { x: 24px; y: 50px; width: parent.width - 48px; overflow: elide; text: root.version_text; color: Theme.muted; font-family: Theme.font; font-size: 13px; }
+            Rectangle { x: 24px; y: 100px; width: parent.width - 48px; height: 1px; background: Theme.line; }
             Rectangle {
-                x: 24px; y: 120px; width: 812px; height: 42px;
+                x: 24px; y: 120px; width: parent.width - 48px; height: 42px;
                 background: Theme.inset;
                 border-width: 1px;
                 border-color: root.update_ready ? #1f4a33 : Theme.line;
                 border-radius: 8px;
                 Rectangle { x: 14px; y: 17px; width: 8px; height: 8px; background: root.update_ready ? Theme.ok : Theme.faint; border-radius: 4px; }
-                Text { x: 34px; y: 0px; width: 765px; height: 42px; text: root.update_status_text; color: root.update_ready ? Theme.ok : Theme.text-soft; font-family: Theme.font; font-size: 12px; vertical-alignment: center; wrap: word-wrap; }
+                Text { x: 34px; y: 0px; width: parent.width - 50px; height: 42px; text: root.update_status_text; color: root.update_ready ? Theme.ok : Theme.text-soft; font-family: Theme.font; font-size: 12px; vertical-alignment: center; wrap: word-wrap; }
             }
             SecondaryButton {
                 x: 24px; y: 182px; width: 200px;
