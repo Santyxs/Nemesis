@@ -1,6 +1,6 @@
 [package]
 name = "nemesis"
-version = "0.1.9"
+version = "0.1.10"
 edition = "2024"
 rust-version = "1.100"
 description = "Gestor de bots externos de Minecraft"
@@ -25,4 +25,4 @@ winresource = "0.1"
 FileDescription = "Nemesis Minecraft Bot Manager"
 ProductName = "Nemesis"
 OriginalFilename = "nemesis.exe"
-ProductVersion = "0.1.9"
+ProductVersion = "0.1.10"
