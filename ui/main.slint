@@ -734,10 +734,10 @@ export component MainWindow inherits Window {
             x: 0px; y: 65px; width: parent.width; height: 82px;
             Text { x: 18px; y: 13px; text: "ACCIONES GLOBALES"; color: Theme.faint; font-family: Theme.font; font-size: 9px; font-weight: 700; }
             SecondaryButton { x: 18px; y: 34px; width: 132px; height: 36px; label: "Conectar todos"; clicked => { root.bulk_action("connect"); } }
-            SecondaryButton { x: 160px; y: 34px; width: 132px; height: 36px; label: "Pausar todos"; clicked => { root.bulk_action("pause"); } }
-            SecondaryButton { x: 302px; y: 34px; width: 132px; height: 36px; label: "Reanudar"; clicked => { root.bulk_action("resume"); } }
+            SecondaryButton { x: 586px; y: 34px; width: 132px; height: 36px; label: "Desconectar todos"; clicked => { root.bulk_action("disconnect"); } }
             SecondaryButton { x: 444px; y: 34px; width: 132px; height: 36px; label: "Reiniciar todos"; clicked => { root.bulk_action("restart"); } }
-            SecondaryButton { x: 586px; y: 34px; width: 132px; height: 36px; label: "Desconectar"; clicked => { root.bulk_action("disconnect"); } }
+            SecondaryButton { x: 160px; y: 34px; width: 132px; height: 36px; label: "Pausar todos"; clicked => { root.bulk_action("pause"); } }
+            SecondaryButton { x: 302px; y: 34px; width: 132px; height: 36px; label: "Reanudar todos"; clicked => { root.bulk_action("resume"); } }
             Text {
                 x: parent.width - 190px; y: 8px; width: 172px; height: 18px;
                 text: root.online_count_text + " conectados / " + root.total_count_text + " bots";
