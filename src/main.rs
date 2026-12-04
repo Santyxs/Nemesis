@@ -7,6 +7,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
@@ -41,8 +42,9 @@ enum UiEvent {
     BotEnded { name: String, detail: String },
     Stopped { aborted: usize, stuck_workers: usize },
     StartRejected(String),
-    UpdateStatus(String),
-    UpdateDownloaded { version: String, path: PathBuf },
+    UpdateMessage(String),
+    UpdateStatus { generation: u64, message: String },
+    UpdateDownloaded { generation: u64, version: String, path: PathBuf },
 }
 
 struct AfkBehavior {
@@ -225,10 +227,12 @@ fn build_swarm(config: BotConfig, events: &Sender<UiEvent>) -> Result<ActiveSwar
 }
 
 fn stop_active(active: ActiveSwarm, events: &Sender<UiEvent>) {
-    let report = active.swarm.shutdown(Duration::from_secs(5));
-    for (_name, handle) in active.handles {
-        let _ = handle.join_blocking();
-    }
+    let ActiveSwarm { swarm, handles } = active;
+    let report = swarm.shutdown(Duration::from_secs(5));
+    // `Swarm::shutdown` already waits for normal exits and aborts the remaining
+    // async tasks. Dropping the handles is intentional: a worker blocked inside
+    // a bot can be detached by Ghast, so joining it here could freeze the UI.
+    drop(handles);
     let _ = events.send(UiEvent::Stopped {
         aborted: report.aborted,
         stuck_workers: report.stuck_workers,
@@ -328,8 +332,7 @@ fn parse_version(value: &str) -> Option<(u64, u64, u64)> {
     Some((major, minor, patch))
 }
 
-fn check_for_updates(events: Sender<UiEvent>) {
-    let _ = events.send(UiEvent::UpdateStatus("Buscando actualizaciones en GitHub...".into()));
+fn check_for_updates(generation: u64, events: Sender<UiEvent>) {
     let script = format!(r#"
 $ErrorActionPreference = 'Stop'
 $headers = @{{ 'User-Agent' = 'Nemesis-Updater' }}
@@ -356,19 +359,29 @@ Write-Output ($tag + '|' + $temp)
         Ok((tag.trim_start_matches('v').to_owned(), path))
     });
     match result {
-        Ok((version, path)) => { let _ = events.send(UiEvent::UpdateDownloaded { version, path }); }
+        Ok((version, path)) => {
+            let _ = events.send(UiEvent::UpdateDownloaded { generation, version, path });
+        }
         Err(message) if message.starts_with("AL_DIA|") => {
             let version = message.trim_start_matches("AL_DIA|");
-            let _ = events.send(UiEvent::UpdateStatus(format!("Ya tienes la última versión ({version}).")));
+            let _ = events.send(UiEvent::UpdateStatus {
+                generation,
+                message: format!("Ya tienes la última versión ({version})."),
+            });
         }
-        Err(error) => { let _ = events.send(UiEvent::UpdateStatus(format!("No se pudo buscar/descargar la actualización: {error}"))); }
+        Err(error) => {
+            let _ = events.send(UiEvent::UpdateStatus {
+                generation,
+                message: format!("No se pudo buscar/descargar la actualización: {error}"),
+            });
+        }
     }
 }
 
 fn install_update(path: PathBuf, events: Sender<UiEvent>, commands: Sender<SupervisorCommand>) {
     let current_exe = match std::env::current_exe() {
         Ok(path) => path,
-        Err(error) => { let _ = events.send(UiEvent::UpdateStatus(format!("No se pudo localizar Nemesis.exe: {error}"))); return; }
+        Err(error) => { let _ = events.send(UiEvent::UpdateMessage(format!("No se pudo localizar Nemesis.exe: {error}"))); return; }
     };
     let current = current_exe.to_string_lossy().to_string();
     let downloaded = path.to_string_lossy().to_string();
@@ -392,11 +405,11 @@ Start-Process -FilePath $destination
     let launch = updater.spawn();
     match launch {
         Ok(_) => {
-            let _ = events.send(UiEvent::UpdateStatus("Instalando la actualización y reiniciando Nemesis...".into()));
+            let _ = events.send(UiEvent::UpdateMessage("Instalando la actualización y reiniciando Nemesis...".into()));
             let _ = commands.send(SupervisorCommand::Shutdown);
             slint::quit_event_loop().ok();
         }
-        Err(error) => { let _ = events.send(UiEvent::UpdateStatus(format!("No se pudo iniciar la instalación: {error}"))); }
+        Err(error) => { let _ = events.send(UiEvent::UpdateMessage(format!("No se pudo iniciar la instalación: {error}"))); }
     }
 }
 
@@ -406,11 +419,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (command_tx, command_rx) = mpsc::channel::<SupervisorCommand>();
     let (event_tx, event_rx) = mpsc::channel::<UiEvent>();
     let update_path = Arc::new(Mutex::new(None::<PathBuf>));
+    let update_generation = Arc::new(AtomicU64::new(0));
 
     let check_events = event_tx.clone();
+    let check_generation = update_generation.clone();
+    let check_path = update_path.clone();
     ui.on_check_updates_requested(move || {
+        let generation = check_generation.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Ok(mut slot) = check_path.lock()
+            && let Some(path) = slot.take()
+        {
+            let _ = std::fs::remove_file(path);
+        }
         let events = check_events.clone();
-        let _ = thread::Builder::new().name("nemesis-updater-check".into()).spawn(move || check_for_updates(events));
+        let _ = events.send(UiEvent::UpdateStatus {
+            generation,
+            message: "Buscando actualizaciones en GitHub...".into(),
+        });
+        let _ = thread::Builder::new()
+            .name("nemesis-updater-check".into())
+            .spawn(move || check_for_updates(generation, events));
     });
 
     let install_events = event_tx.clone();
@@ -425,9 +453,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Comprueba las actualizaciones al iniciar, sin bloquear la interfaz.
     let startup_update_events = event_tx.clone();
+    let startup_generation = update_generation.fetch_add(1, Ordering::Relaxed) + 1;
+    let _ = startup_update_events.send(UiEvent::UpdateStatus {
+        generation: startup_generation,
+        message: "Buscando actualizaciones en GitHub...".into(),
+    });
     let _ = thread::Builder::new()
         .name("nemesis-updater-startup".into())
-        .spawn(move || check_for_updates(startup_update_events));
+        .spawn(move || check_for_updates(startup_generation, startup_update_events));
 
     let supervisor_events = event_tx.clone();
     let supervisor = thread::Builder::new()
@@ -465,6 +498,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut online = 0_i32;
     let mut total = 0_i32;
     let mut ui_status = String::from("LISTO");
+    let mut latest_update_generation = 0_u64;
     let mut system = System::new();
     let pid = Pid::from_u32(std::process::id());
 
@@ -523,16 +557,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         ui_status = "ERROR".into();
                         log_lines.push_back(format!("No se pudo iniciar: {error}"));
                     }
-                    UiEvent::UpdateStatus(message) => {
+                    UiEvent::UpdateMessage(message) => {
+                        if let Some(window) = ui_weak.upgrade() {
+                            window.set_update_status_text(message.into());
+                            window.set_update_ready(false);
+                        }
+                    }
+                    UiEvent::UpdateStatus { generation, message } if generation >= latest_update_generation => {
+                        latest_update_generation = generation;
                         if let Some(window) = ui_weak.upgrade() { window.set_update_status_text(message.into()); window.set_update_ready(false); }
                     }
-                    UiEvent::UpdateDownloaded { version, path } => {
-                        if let Ok(mut slot) = update_path.lock() { *slot = Some(path); }
+                    UiEvent::UpdateStatus { .. } => {}
+                    UiEvent::UpdateDownloaded { generation, version, path } if generation >= latest_update_generation => {
+                        latest_update_generation = generation;
+                        if let Ok(mut slot) = update_path.lock()
+                            && let Some(previous) = slot.replace(path)
+                        {
+                            let _ = std::fs::remove_file(previous);
+                        }
                         if let Some(window) = ui_weak.upgrade() {
                             window.set_update_status_text(format!("Nueva versión {version} descargada. Lista para instalar.").into());
                             window.set_update_ready(true);
                         }
                     }
+                    UiEvent::UpdateDownloaded { path, .. } => { let _ = std::fs::remove_file(path); }
                 }
             }
 

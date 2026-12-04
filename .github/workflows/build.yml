@@ -89,10 +89,12 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Cargo.toml
           git commit -m "chore: bump version to v$version [skip ci]"
+          $versionCommit = (git rev-parse HEAD).Trim()
           git push origin HEAD:main
 
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=v$version" >> $env:GITHUB_OUTPUT
+          "commit=$versionCommit" >> $env:GITHUB_OUTPUT
           Write-Host "Nemesis version: $version"
 
       - name: Read version for non-release builds
@@ -112,7 +114,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build Nemesis
-        run: cargo +1.100.1 build --release --target x86_64-pc-windows-msvc
+        run: cargo +1.100.1 build --locked --release --target x86_64-pc-windows-msvc
 
       - uses: actions/upload-artifact@v7
         with:
@@ -126,9 +128,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_COMMIT: ${{ steps.version.outputs.commit }}
         run: |
           gh release create $env:RELEASE_TAG `
             target/x86_64-pc-windows-msvc/release/Nemesis.exe `
-            --target (git rev-parse HEAD) `
+            --target $env:RELEASE_COMMIT `
             --title "Nemesis $env:RELEASE_TAG" `
             --generate-notes
