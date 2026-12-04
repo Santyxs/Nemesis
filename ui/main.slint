@@ -1,80 +1,108 @@
 import { ScrollView } from "std-widgets.slint";
 
+// Paleta y tipografía centralizadas: cambiar un color aquí lo cambia en toda la app.
+global Theme {
+    out property <color> bg: #0b0b0f;
+    out property <color> sidebar: #101015;
+    out property <color> surface: #15151c;
+    out property <color> inset: #0f0f14;
+    out property <color> raised: #1d1d26;
+    out property <color> line: #262630;
+    out property <color> line-strong: #34343f;
+    out property <color> text: #f2f2f5;
+    out property <color> text-soft: #b4b4bf;
+    out property <color> muted: #8a8a96;
+    out property <color> faint: #6c6c78;
+    out property <color> accent: #e5303f;
+    out property <color> accent-deep: #8f1624;
+    out property <color> ok: #4cd08a;
+    out property <color> warn: #e0a042;
+    out property <string> font: "Segoe UI";
+    out property <string> mono: "Consolas";
+}
+
 component NavButton inherits Rectangle {
     in property <string> label;
     in property <bool> selected: false;
     callback clicked();
     height: 44px;
-    background: root.selected ? #351218 : #111116;
-    border-radius: 8px;
+    border-radius: 9px;
+    background: root.selected ? #2a1219 : ta.has-hover ? #1a1a22 : transparent;
+    animate background { duration: 120ms; }
 
     Rectangle {
         x: 0px;
-        y: 7px;
+        y: 10px;
         width: 3px;
-        height: 30px;
-        background: root.selected ? #ef2737 : transparent;
+        height: root.selected ? 24px : 0px;
+        background: Theme.accent;
         border-radius: 2px;
+        animate height { duration: 160ms; easing: ease-out; }
     }
     Text {
-        x: 17px;
-        y: 0px;
-        width: parent.width - 26px;
+        x: 18px;
+        width: parent.width - 28px;
         height: parent.height;
         text: root.label;
-        color: root.selected ? #ffffff : #9b9ba6;
-        font-family: "Segoe UI";
+        color: root.selected ? Theme.text : ta.has-hover ? Theme.text-soft : Theme.muted;
+        font-family: Theme.font;
         font-size: 14px;
-        font-weight: root.selected ? 650 : 450;
+        font-weight: root.selected ? 650 : 500;
         vertical-alignment: center;
+        animate color { duration: 120ms; }
     }
-    TouchArea {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
+    ta := TouchArea {
+        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+}
+
+component Card inherits Rectangle {
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: 12px;
 }
 
 component InputField inherits Rectangle {
     in property <string> label;
     in-out property <string> value;
-    height: 66px;
+    height: 68px;
     background: transparent;
 
     Text {
-        x: 0px;
+        x: 2px;
         y: 0px;
         width: parent.width;
         height: 18px;
         text: root.label;
-        color: #a4a4af;
-        font-family: "Segoe UI";
+        color: Theme.muted;
+        font-family: Theme.font;
         font-size: 12px;
         font-weight: 600;
     }
     Rectangle {
         x: 0px;
-        y: 25px;
+        y: 24px;
         width: parent.width;
-        height: 39px;
-        background: #14141b;
+        height: 40px;
+        background: ti.has-focus ? #17171f : Theme.inset;
         border-width: 1px;
-        border-color: #30303a;
-        border-radius: 7px;
+        border-color: ti.has-focus ? Theme.accent : Theme.line-strong;
+        border-radius: 8px;
         clip: true;
-        TextInput {
-            x: 11px;
-            y: 0px;
-            width: parent.width - 22px;
+        animate border-color { duration: 140ms; }
+        animate background { duration: 140ms; }
+        ti := TextInput {
+            x: 12px;
+            width: parent.width - 24px;
             height: parent.height;
             text <=> root.value;
-            color: #f0f0f3;
-            font-family: "Segoe UI";
+            color: Theme.text;
+            font-family: Theme.font;
             font-size: 14px;
             vertical-alignment: center;
-            selection-background-color: #8d1b27;
+            selection-background-color: Theme.accent-deep;
             selection-foreground-color: #ffffff;
         }
     }
@@ -83,25 +111,24 @@ component InputField inherits Rectangle {
 component PrimaryButton inherits Rectangle {
     in property <string> label;
     callback clicked();
-    height: 42px;
-    background: #d51f30;
-    border-radius: 8px;
+    height: 44px;
+    border-radius: 9px;
+    background: ta.pressed ? @linear-gradient(180deg, #b81b2a 0%, #98141f 100%)
+        : ta.has-hover ? @linear-gradient(180deg, #f5424f 0%, #cc2230 100%)
+        : @linear-gradient(180deg, #e5303f 0%, #bd1f2d 100%);
     Text {
         text: root.label;
         color: #ffffff;
-        font-family: "Segoe UI";
-        font-size: 13px;
+        font-family: Theme.font;
+        font-size: 14px;
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
         width: parent.width;
         height: parent.height;
     }
-    TouchArea {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
+    ta := TouchArea {
+        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
@@ -109,27 +136,26 @@ component PrimaryButton inherits Rectangle {
 component SecondaryButton inherits Rectangle {
     in property <string> label;
     callback clicked();
-    height: 42px;
-    background: #25252e;
+    height: 44px;
+    border-radius: 9px;
     border-width: 1px;
-    border-color: #3a3a45;
-    border-radius: 8px;
+    background: ta.pressed ? #181820 : ta.has-hover ? #272731 : Theme.raised;
+    border-color: ta.has-hover ? #4a4a57 : Theme.line-strong;
+    animate background { duration: 120ms; }
+    animate border-color { duration: 120ms; }
     Text {
         text: root.label;
-        color: #e6e6eb;
-        font-family: "Segoe UI";
-        font-size: 13px;
-        font-weight: 650;
+        color: Theme.text;
+        font-family: Theme.font;
+        font-size: 14px;
+        font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
         width: parent.width;
         height: parent.height;
     }
-    TouchArea {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
+    ta := TouchArea {
+        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
@@ -139,35 +165,44 @@ component MetricCard inherits Rectangle {
     in property <string> value;
     in property <string> footnote;
     in property <color> value-color: #ffffff;
-    background: #15151c;
+    background: Theme.surface;
     border-width: 1px;
-    border-color: #282832;
-    border-radius: 11px;
-    Text {
+    border-color: Theme.line;
+    border-radius: 12px;
+
+    Rectangle {
         x: 16px;
-        y: 13px;
-        text: root.caption;
-        color: #92929e;
-        font-family: "Segoe UI";
-        font-size: 11px;
-        font-weight: 650;
+        y: 0px;
+        width: 28px;
+        height: 2px;
+        background: Theme.accent;
+        border-radius: 1px;
     }
     Text {
         x: 16px;
-        y: 34px;
+        y: 16px;
+        text: root.caption;
+        color: Theme.muted;
+        font-family: Theme.font;
+        font-size: 12px;
+        font-weight: 600;
+    }
+    Text {
+        x: 16px;
+        y: 38px;
         text: root.value;
         color: root.value-color;
-        font-family: "Segoe UI";
-        font-size: 25px;
+        font-family: Theme.font;
+        font-size: 28px;
         font-weight: 750;
     }
     Text {
         x: 16px;
-        y: 73px;
+        y: 80px;
         text: root.footnote;
-        color: #6f6f7a;
-        font-family: "Segoe UI";
-        font-size: 10px;
+        color: Theme.faint;
+        font-family: Theme.font;
+        font-size: 11px;
     }
 }
 
@@ -175,7 +210,7 @@ export component MainWindow inherits Window {
     title: "Nemesis";
     width: 1180px;
     height: 780px;
-    background: #0c0c10;
+    background: Theme.bg;
 
     in-out property <string> server_host: "localhost";
     in-out property <string> server_port: "25565";
@@ -202,18 +237,19 @@ export component MainWindow inherits Window {
     callback check_updates_requested();
     callback install_update_requested();
 
+    // ───────── Barra lateral ─────────
     Rectangle {
         x: 0px;
         y: 0px;
         width: 220px;
         height: 100%;
-        background: #111116;
+        background: Theme.sidebar;
         Rectangle {
             x: 219px;
             y: 0px;
             width: 1px;
             height: 100%;
-            background: #24242c;
+            background: Theme.line;
         }
     }
 
@@ -227,326 +263,353 @@ export component MainWindow inherits Window {
     }
     Text {
         x: 87px;
-        y: 25px;
+        y: 24px;
         text: "NEMESIS";
-        color: #f3f3f5;
-        font-family: "Segoe UI";
+        color: Theme.text;
+        font-family: Theme.font;
         font-size: 21px;
         font-weight: 850;
         letter-spacing: 1px;
     }
     Text {
         x: 88px;
-        y: 49px;
-        text: "BOT CONTROL";
-        color: #777782;
-        font-family: "Segoe UI";
-        font-size: 9px;
-        font-weight: 700;
-        letter-spacing: 1.5px;
+        y: 50px;
+        text: "Control de bots";
+        color: Theme.muted;
+        font-family: Theme.font;
+        font-size: 12px;
+        font-weight: 500;
     }
     Rectangle {
         x: 20px;
         y: 93px;
         width: 180px;
         height: 1px;
-        background: #292932;
+        background: Theme.line;
     }
     Text {
         x: 26px;
-        y: 117px;
-        text: "MENÚ PRINCIPAL";
-        color: #686873;
-        font-family: "Segoe UI";
-        font-size: 10px;
-        font-weight: 750;
-        letter-spacing: 1px;
+        y: 116px;
+        text: "Menú";
+        color: Theme.faint;
+        font-family: Theme.font;
+        font-size: 12px;
+        font-weight: 600;
     }
 
     NavButton {
-        x: 15px; y: 145px; width: 190px;
+        x: 15px; y: 144px; width: 190px;
         label: "Panel de control";
         selected: root.page == "Dashboard";
         clicked => { root.page = "Dashboard"; }
     }
     NavButton {
-        x: 15px; y: 197px; width: 190px;
+        x: 15px; y: 194px; width: 190px;
         label: "Bots";
         selected: root.page == "Bots";
         clicked => { root.page = "Bots"; }
     }
     NavButton {
-        x: 15px; y: 249px; width: 190px;
+        x: 15px; y: 244px; width: 190px;
         label: "Consola";
         selected: root.page == "Console";
         clicked => { root.page = "Console"; }
     }
     NavButton {
-        x: 15px; y: 301px; width: 190px;
+        x: 15px; y: 294px; width: 190px;
         label: "Ajustes";
         selected: root.page == "Settings";
         clicked => { root.page = "Settings"; }
     }
 
-    Rectangle {
-        x: 17px;
-        y: 685px;
-        width: 186px;
-        height: 70px;
-        background: #17171e;
-        border-width: 1px;
-        border-color: #2a2a34;
-        border-radius: 9px;
+    Card {
+        x: 15px;
+        y: 683px;
+        width: 190px;
+        height: 72px;
+        background: #14141a;
+        border-radius: 10px;
         Text {
-            x: 12px; y: 10px;
-            text: "MOTOR DE CONEXIÓN";
-            color: #777782;
-            font-family: "Segoe UI";
-            font-size: 9px;
-            font-weight: 700;
+            x: 14px; y: 12px;
+            text: "Motor de conexión";
+            color: Theme.muted;
+            font-family: Theme.font;
+            font-size: 11px;
+            font-weight: 600;
         }
         Text {
-            x: 12px; y: 31px;
-            text: "GHAST  ·  26.3";
-            color: #e8e8ec;
-            font-family: "Segoe UI";
-            font-size: 12px;
+            x: 14px; y: 34px;
+            text: "GHAST · 26.3";
+            color: Theme.text;
+            font-family: Theme.font;
+            font-size: 14px;
             font-weight: 700;
         }
         Rectangle {
-            x: 157px; y: 34px; width: 8px; height: 8px;
-            background: #df2635;
+            x: 164px; y: 39px; width: 8px; height: 8px;
+            background: Theme.accent;
             border-radius: 4px;
         }
     }
 
+    // ───────── Cabecera ─────────
     Rectangle {
         x: 220px;
         y: 0px;
         width: 960px;
         height: 74px;
-        background: #101015;
-        Rectangle { x: 0px; y: 73px; width: 960px; height: 1px; background: #25252e; }
+        background: Theme.sidebar;
+        Rectangle {
+            x: 0px; y: 73px; width: 960px; height: 1px;
+            background: @linear-gradient(90deg, #e5303f66 0%, #26262f 45%, #26262f 100%);
+        }
     }
     Text {
         x: 250px;
-        y: 25px;
-        text: root.page == "Dashboard" ? "PANEL DE CONTROL" : root.page == "Bots" ? "GESTIÓN DE BOTS" : root.page == "Console" ? "CONSOLA" : "AJUSTES";
-        color: #e8e8ed;
-        font-family: "Segoe UI";
-        font-size: 15px;
-        font-weight: 750;
-        letter-spacing: 0.6px;
+        y: 17px;
+        text: root.page == "Dashboard" ? "Panel de control" : root.page == "Bots" ? "Gestión de bots" : root.page == "Console" ? "Consola" : "Ajustes";
+        color: Theme.text;
+        font-family: Theme.font;
+        font-size: 18px;
+        font-weight: 700;
+    }
+    Text {
+        x: 250px;
+        y: 43px;
+        text: root.page == "Dashboard" ? "Resumen y nueva conexión" : root.page == "Bots" ? "Sesiones activas por bot" : root.page == "Console" ? "Registro de eventos en vivo" : "Versión y actualizaciones";
+        color: Theme.muted;
+        font-family: Theme.font;
+        font-size: 12px;
     }
     Rectangle {
-        x: 1001px;
-        y: 18px;
-        width: 155px;
+        x: 1016px;
+        y: 19px;
+        width: 140px;
         height: 36px;
-        background: #17171e;
+        background: root.status_text == "EN LÍNEA" ? #12261c : root.status_text == "ERROR" ? #2c1218 : #2a2012;
         border-width: 1px;
-        border-color: #33333d;
+        border-color: root.status_text == "EN LÍNEA" ? #1f4a33 : root.status_text == "ERROR" ? #5a1f29 : #4a3a1c;
         border-radius: 18px;
         Rectangle {
-            x: 13px; y: 13px; width: 9px; height: 9px;
-            background: root.status_text == "EN LÍNEA" ? #41c77a : root.status_text == "ERROR" ? #ef3949 : #d48e3d;
-            border-radius: 5px;
+            x: 14px; y: 14px; width: 8px; height: 8px;
+            background: root.status_text == "EN LÍNEA" ? Theme.ok : root.status_text == "ERROR" ? Theme.accent : Theme.warn;
+            border-radius: 4px;
         }
         Text {
-            x: 31px; y: 0px; width: 112px; height: 36px;
+            x: 30px; y: 0px; width: 104px; height: 36px;
             text: root.status_text;
-            color: #d7d7de;
-            font-family: "Segoe UI";
-            font-size: 10px;
-            font-weight: 750;
+            color: Theme.text;
+            font-family: Theme.font;
+            font-size: 12px;
+            font-weight: 700;
             vertical-alignment: center;
         }
     }
 
+    // ───────── Panel de control ─────────
     if root.page == "Dashboard": Rectangle {
         x: 250px; y: 99px; width: 900px; height: 650px;
         background: transparent;
         Text {
             x: 0px; y: 0px;
             text: "Saludos, operador.";
-            color: #f1f1f4;
-            font-family: "Segoe UI";
-            font-size: 25px;
+            color: Theme.text;
+            font-family: Theme.font;
+            font-size: 26px;
             font-weight: 750;
         }
         Text {
-            x: 0px; y: 34px;
+            x: 0px; y: 36px;
             text: "Controla las conexiones y supervisa el rendimiento de Nemesis.";
-            color: #898994;
-            font-family: "Segoe UI";
-            font-size: 12px;
-        }
-
-        MetricCard { x: 0px; y: 66px; width: 207px; height: 104px; caption: "BOTS CONECTADOS"; value: root.online_count_text; footnote: "Sesiones activas"; value-color: #f2f2f5; }
-        MetricCard { x: 218px; y: 66px; width: 207px; height: 104px; caption: "BOTS EN EL GRUPO"; value: root.total_count_text; footnote: "Objetivo actual"; value-color: #f2f2f5; }
-        MetricCard { x: 436px; y: 66px; width: 207px; height: 104px; caption: "CPU DEL PROCESO"; value: root.cpu_text; footnote: "Uso de Nemesis"; value-color: #ff626c; }
-        MetricCard { x: 654px; y: 66px; width: 207px; height: 104px; caption: "MEMORIA RAM"; value: root.memory_text; footnote: "Memoria del proceso"; value-color: #ff626c; }
-
-        Rectangle {
-            x: 0px; y: 188px; width: 520px; height: 438px;
-            background: #15151c;
-            border-width: 1px;
-            border-color: #292932;
-            border-radius: 11px;
-        }
-        Text {
-            x: 22px; y: 207px;
-            text: "NUEVA CONEXIÓN";
-            color: #f0f0f4;
-            font-family: "Segoe UI";
+            color: Theme.muted;
+            font-family: Theme.font;
             font-size: 13px;
-            font-weight: 750;
-            letter-spacing: 0.5px;
-        }
-        Text {
-            x: 22px; y: 230px;
-            text: "Servidor · Autenticación offline";
-            color: #858590;
-            font-family: "Segoe UI";
-            font-size: 11px;
-        }
-        InputField { x: 22px; y: 261px; width: 260px; label: "DIRECCIÓN DEL SERVIDOR"; value <=> root.server_host; }
-        InputField { x: 300px; y: 261px; width: 190px; label: "PUERTO"; value <=> root.server_port; }
-        InputField { x: 22px; y: 337px; width: 260px; label: "PREFIJO DE NOMBRES"; value <=> root.name_prefix; }
-        InputField { x: 300px; y: 337px; width: 190px; label: "CANTIDAD DE BOTS (1–100)"; value <=> root.bot_count; }
-        InputField { x: 22px; y: 413px; width: 260px; label: "INTERVALO ENTRE CONEXIONES (MS)"; value <=> root.join_delay; }
-        InputField { x: 300px; y: 413px; width: 190px; label: "TRABAJADORES (1–16)"; value <=> root.worker_count; }
-        Text {
-            x: 22px; y: 493px;
-            text: "Los bots entrarán como jugadores offline y permanecerán AFK.";
-            color: #7d7d88;
-            font-family: "Segoe UI";
-            font-size: 10px;
-        }
-        PrimaryButton {
-            x: 22px; y: 535px; width: 225px; label: "INICIAR BOTS";
-            clicked => { root.start_requested(root.server_host, root.server_port, root.name_prefix, root.bot_count, root.join_delay, root.worker_count); }
-        }
-        SecondaryButton {
-            x: 260px; y: 535px; width: 230px; label: "DETENER TODOS";
-            clicked => { root.stop_requested(); }
         }
 
-        Rectangle {
-            x: 538px; y: 188px; width: 323px; height: 438px;
-            background: #15151c;
-            border-width: 1px;
-            border-color: #292932;
-            border-radius: 11px;
-        }
-        Text {
-            x: 558px; y: 207px;
-            text: "ACTIVIDAD RECIENTE";
-            color: #f0f0f4;
-            font-family: "Segoe UI";
-            font-size: 13px;
-            font-weight: 750;
-        }
-        Text {
-            x: 558px; y: 231px;
-            text: "Eventos del gestor y conexiones";
-            color: #858590;
-            font-family: "Segoe UI";
-            font-size: 10px;
-        }
-        ScrollView {
-            x: 555px; y: 258px; width: 286px; height: 345px;
-            content-width: 286px;
-            content-height: 1500px;
-            vertical-scrollbar-policy: always-on;
+        MetricCard { x: 0px; y: 70px; width: 207px; height: 108px; caption: "Bots conectados"; value: root.online_count_text; footnote: "Sesiones activas"; value-color: Theme.ok; }
+        MetricCard { x: 218px; y: 70px; width: 207px; height: 108px; caption: "Bots en el grupo"; value: root.total_count_text; footnote: "Objetivo actual"; }
+        MetricCard { x: 436px; y: 70px; width: 207px; height: 108px; caption: "CPU del proceso"; value: root.cpu_text; footnote: "Uso de Nemesis"; }
+        MetricCard { x: 654px; y: 70px; width: 207px; height: 108px; caption: "Memoria RAM"; value: root.memory_text; footnote: "Memoria del proceso"; }
+
+        Card {
+            x: 0px; y: 194px; width: 520px; height: 432px;
             Text {
-                width: 270px;
-                height: 1500px;
-                text: root.log_text;
-                color: #b5b5bf;
-                font-family: "Consolas";
-                font-size: 10px;
-                wrap: word-wrap;
+                x: 24px; y: 20px;
+                text: "Nueva conexión";
+                color: Theme.text;
+                font-family: Theme.font;
+                font-size: 15px;
+                font-weight: 700;
+            }
+            Text {
+                x: 24px; y: 44px;
+                text: "Servidor con autenticación offline";
+                color: Theme.muted;
+                font-family: Theme.font;
+                font-size: 12px;
+            }
+            Rectangle { x: 24px; y: 72px; width: 472px; height: 1px; background: Theme.line; }
+
+            InputField { x: 24px; y: 90px; width: 270px; label: "Dirección del servidor"; value <=> root.server_host; }
+            InputField { x: 310px; y: 90px; width: 186px; label: "Puerto"; value <=> root.server_port; }
+            InputField { x: 24px; y: 168px; width: 270px; label: "Prefijo de nombres"; value <=> root.name_prefix; }
+            InputField { x: 310px; y: 168px; width: 186px; label: "Cantidad de bots (1–100)"; value <=> root.bot_count; }
+            InputField { x: 24px; y: 246px; width: 270px; label: "Intervalo entre conexiones (ms)"; value <=> root.join_delay; }
+            InputField { x: 310px; y: 246px; width: 186px; label: "Trabajadores (1–16)"; value <=> root.worker_count; }
+
+            Text {
+                x: 24px; y: 330px;
+                text: "Los bots entrarán como jugadores offline y permanecerán AFK.";
+                color: Theme.faint;
+                font-family: Theme.font;
+                font-size: 12px;
+            }
+            PrimaryButton {
+                x: 24px; y: 366px; width: 230px; label: "Iniciar bots";
+                clicked => { root.start_requested(root.server_host, root.server_port, root.name_prefix, root.bot_count, root.join_delay, root.worker_count); }
+            }
+            SecondaryButton {
+                x: 270px; y: 366px; width: 226px; label: "Detener todos";
+                clicked => { root.stop_requested(); }
+            }
+        }
+
+        Card {
+            x: 538px; y: 194px; width: 323px; height: 432px;
+            Text {
+                x: 20px; y: 20px;
+                text: "Actividad reciente";
+                color: Theme.text;
+                font-family: Theme.font;
+                font-size: 15px;
+                font-weight: 700;
+            }
+            Text {
+                x: 20px; y: 44px;
+                text: "Eventos del gestor y conexiones";
+                color: Theme.muted;
+                font-family: Theme.font;
+                font-size: 12px;
+            }
+            Rectangle {
+                x: 14px; y: 76px; width: 295px; height: 342px;
+                background: Theme.inset;
+                border-width: 1px;
+                border-color: Theme.line;
+                border-radius: 9px;
+                clip: true;
+                ScrollView {
+                    x: 8px; y: 8px; width: 279px; height: 326px;
+                    content-width: 279px;
+                    content-height: 1500px;
+                    vertical-scrollbar-policy: always-on;
+                    Text {
+                        width: 258px;
+                        height: 1500px;
+                        text: root.log_text;
+                        color: Theme.text-soft;
+                        font-family: Theme.mono;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                }
             }
         }
     }
 
+    // ───────── Bots ─────────
     if root.page == "Bots": Rectangle {
         x: 250px; y: 104px; width: 900px; height: 640px;
         background: transparent;
-        Text { x: 0px; y: 0px; text: "Bots administrados"; color: #f1f1f4; font-family: "Segoe UI"; font-size: 25px; font-weight: 750; }
-        Text { x: 0px; y: 38px; text: "Cada bot mantiene una sesión independiente con el servidor."; color: #898994; font-family: "Segoe UI"; font-size: 12px; }
-        Rectangle {
+        Text { x: 0px; y: 0px; text: "Bots administrados"; color: Theme.text; font-family: Theme.font; font-size: 26px; font-weight: 750; }
+        Text { x: 0px; y: 38px; text: "Cada bot mantiene una sesión independiente con el servidor."; color: Theme.muted; font-family: Theme.font; font-size: 13px; }
+        Card {
             x: 0px; y: 78px; width: 860px; height: 545px;
-            background: #15151c; border-width: 1px; border-color: #292932; border-radius: 11px;
-        }
-        Text { x: 22px; y: 98px; text: "NOMBRE                                    ESTADO"; color: #858590; font-family: "Consolas"; font-size: 11px; font-weight: 700; }
-        Rectangle { x: 22px; y: 122px; width: 816px; height: 1px; background: #30303a; }
-        ScrollView {
-            x: 22px; y: 137px; width: 816px; height: 465px;
-            content-width: 816px;
-            content-height: 1800px;
-            vertical-scrollbar-policy: always-on;
-            Text { width: 790px; height: 1800px; text: root.bot_list_text; color: #d1d1d8; font-family: "Consolas"; font-size: 12px; wrap: word-wrap; }
+            Rectangle {
+                x: 1px; y: 1px; width: 858px; height: 42px;
+                background: #18181f;
+                border-radius: 11px;
+                // Cuadrado inferior para que solo se redondeen las esquinas de arriba
+                Rectangle { x: 0px; y: 24px; width: parent.width; height: 18px; background: #18181f; }
+            }
+            Text { x: 22px; y: 14px; text: "NOMBRE                                    ESTADO"; color: Theme.muted; font-family: Theme.mono; font-size: 12px; font-weight: 700; }
+            Rectangle { x: 1px; y: 43px; width: 858px; height: 1px; background: Theme.line; }
+            ScrollView {
+                x: 22px; y: 58px; width: 816px; height: 465px;
+                content-width: 816px;
+                content-height: 1800px;
+                vertical-scrollbar-policy: always-on;
+                Text { width: 790px; height: 1800px; text: root.bot_list_text; color: Theme.text-soft; font-family: Theme.mono; font-size: 13px; wrap: word-wrap; }
+            }
         }
     }
 
+    // ───────── Consola ─────────
     if root.page == "Console": Rectangle {
         x: 250px; y: 104px; width: 900px; height: 640px;
         background: transparent;
-        Text { x: 0px; y: 0px; text: "Consola de eventos"; color: #f1f1f4; font-family: "Segoe UI"; font-size: 25px; font-weight: 750; }
-        Text { x: 0px; y: 38px; text: "Mensajes de conexión, errores y actividad del sistema."; color: #898994; font-family: "Segoe UI"; font-size: 12px; }
-        Rectangle { x: 0px; y: 78px; width: 860px; height: 545px; background: #101015; border-width: 1px; border-color: #292932; border-radius: 11px; }
-        ScrollView {
-            x: 18px; y: 96px; width: 824px; height: 505px;
-            content-width: 824px;
-            content-height: 1500px;
-            vertical-scrollbar-policy: always-on;
-            Text { width: 800px; height: 1500px; text: root.log_text; color: #c9c9d1; font-family: "Consolas"; font-size: 11px; wrap: word-wrap; }
+        Text { x: 0px; y: 0px; text: "Consola de eventos"; color: Theme.text; font-family: Theme.font; font-size: 26px; font-weight: 750; }
+        Text { x: 0px; y: 38px; text: "Mensajes de conexión, errores y actividad del sistema."; color: Theme.muted; font-family: Theme.font; font-size: 13px; }
+        Card {
+            x: 0px; y: 78px; width: 860px; height: 545px;
+            background: Theme.inset;
+            Rectangle { x: 18px; y: 17px; width: 8px; height: 8px; background: Theme.accent; border-radius: 4px; }
+            Text { x: 34px; y: 10px; height: 22px; text: "Registro en vivo"; color: Theme.muted; font-family: Theme.font; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+            Rectangle { x: 1px; y: 41px; width: 858px; height: 1px; background: Theme.line; }
+            ScrollView {
+                x: 18px; y: 54px; width: 824px; height: 477px;
+                content-width: 824px;
+                content-height: 1500px;
+                vertical-scrollbar-policy: always-on;
+                Text { width: 800px; height: 1500px; text: root.log_text; color: Theme.text-soft; font-family: Theme.mono; font-size: 12px; wrap: word-wrap; }
+            }
         }
     }
 
+    // ───────── Ajustes ─────────
     if root.page == "Settings": Rectangle {
         x: 250px; y: 104px; width: 900px; height: 640px;
         background: transparent;
-        Text { x: 0px; y: 0px; text: "Ajustes"; color: #f1f1f4; font-family: "Segoe UI"; font-size: 25px; font-weight: 750; }
-        Text { x: 0px; y: 38px; text: "Actualizaciones y versión de Nemesis."; color: #898994; font-family: "Segoe UI"; font-size: 12px; }
+        Text { x: 0px; y: 0px; text: "Ajustes"; color: Theme.text; font-family: Theme.font; font-size: 26px; font-weight: 750; }
+        Text { x: 0px; y: 38px; text: "Actualizaciones y versión de Nemesis."; color: Theme.muted; font-family: Theme.font; font-size: 13px; }
 
-        Rectangle {
+        Card {
             x: 0px; y: 78px; width: 860px; height: 292px;
-            background: #15151c; border-width: 1px; border-color: #34303a; border-radius: 12px;
             Rectangle {
-                x: 0px; y: 0px; width: 4px; height: parent.height;
-                background: #d51f30; border-radius: 2px;
+                x: 0px; y: 18px; width: 4px; height: 44px;
+                background: Theme.accent;
+                border-radius: 2px;
             }
-            Text { x: 24px; y: 25px; text: "ACTUALIZADOR INTEGRADO"; color: #f0f0f4; font-family: "Segoe UI"; font-size: 14px; font-weight: 750; letter-spacing: 0.4px; }
-            Text { x: 24px; y: 53px; text: root.version_text; color: #a4a4af; font-family: "Segoe UI"; font-size: 12px; }
-            Rectangle { x: 24px; y: 126px; width: 808px; height: 1px; background: #2b2b35; }
-            Text { x: 24px; y: 143px; width: 808px; height: 35px; text: "Nemesis descarga las Releases oficiales, verifica SHA-256 y conserva una copia anterior por si la nueva versión no arranca."; color: #a7a7b2; font-family: "Segoe UI"; font-size: 12px; wrap: word-wrap; }
+            Text { x: 24px; y: 22px; text: "Actualizador integrado"; color: Theme.text; font-family: Theme.font; font-size: 16px; font-weight: 700; }
+            Text { x: 24px; y: 50px; text: root.version_text; color: Theme.muted; font-family: Theme.font; font-size: 13px; }
+            Rectangle { x: 24px; y: 100px; width: 812px; height: 1px; background: Theme.line; }
+            Text { x: 24px; y: 118px; width: 812px; height: 40px; text: "Nemesis descarga las Releases oficiales, verifica SHA-256 y conserva una copia anterior por si la nueva versión no arranca."; color: Theme.text-soft; font-family: Theme.font; font-size: 13px; wrap: word-wrap; }
             Rectangle {
-                x: 24px; y: 188px; width: 808px; height: 36px;
-                background: #111116; border-width: 1px; border-color: #292932; border-radius: 7px;
-                Rectangle { x: 0px; y: 0px; width: 3px; height: parent.height; background: root.update_ready ? #65d18a : #777782; border-radius: 2px; }
-                Text { x: 14px; y: 0px; width: 785px; height: 36px; text: root.update_status_text; color: root.update_ready ? #65d18a : #b8b8c2; font-family: "Segoe UI"; font-size: 11px; vertical-alignment: center; wrap: word-wrap; }
+                x: 24px; y: 176px; width: 812px; height: 42px;
+                background: Theme.inset;
+                border-width: 1px;
+                border-color: root.update_ready ? #1f4a33 : Theme.line;
+                border-radius: 8px;
+                Rectangle { x: 14px; y: 17px; width: 8px; height: 8px; background: root.update_ready ? Theme.ok : Theme.faint; border-radius: 4px; }
+                Text { x: 34px; y: 0px; width: 765px; height: 42px; text: root.update_status_text; color: root.update_ready ? Theme.ok : Theme.text-soft; font-family: Theme.font; font-size: 12px; vertical-alignment: center; wrap: word-wrap; }
             }
             SecondaryButton {
-                x: 24px; y: 242px; width: 190px;
+                x: 24px; y: 238px; width: 200px;
                 label: "Buscar actualizaciones";
                 clicked => { root.check_updates_requested(); }
             }
             if root.update_ready: PrimaryButton {
-                x: 226px; y: 242px; width: 190px;
+                x: 238px; y: 238px; width: 200px;
                 label: "Instalar y reiniciar";
                 clicked => { root.install_update_requested(); }
             }
         }
 
-        Rectangle {
-            x: 0px; y: 394px; width: 860px; height: 154px;
-            background: #15151c; border-width: 1px; border-color: #292932; border-radius: 12px;
-            Text { x: 24px; y: 22px; text: "VERSIONADO AUTOMÁTICO"; color: #f0f0f4; font-family: "Segoe UI"; font-size: 12px; font-weight: 750; letter-spacing: 0.4px; }
-            Rectangle { x: 24px; y: 49px; width: 48px; height: 3px; background: #d51f30; border-radius: 2px; }
-            Text { x: 24px; y: 68px; width: 805px; height: 55px; text: "Cada actualización publicada en main genera una nueva versión, compila el ejecutable de Windows y crea su tag y GitHub Release automáticamente."; color: #a7a7b2; font-family: "Segoe UI"; font-size: 12px; wrap: word-wrap; }
+        Card {
+            x: 0px; y: 394px; width: 860px; height: 140px;
+            Text { x: 24px; y: 22px; text: "Versionado automático"; color: Theme.text; font-family: Theme.font; font-size: 15px; font-weight: 700; }
+            Rectangle { x: 24px; y: 50px; width: 40px; height: 3px; background: Theme.accent; border-radius: 2px; }
+            Text { x: 24px; y: 68px; width: 810px; height: 55px; text: "Cada actualización publicada en main genera una nueva versión, compila el ejecutable de Windows y crea su tag y GitHub Release automáticamente."; color: Theme.text-soft; font-family: Theme.font; font-size: 13px; wrap: word-wrap; }
         }
     }
 }
