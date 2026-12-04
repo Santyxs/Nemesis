@@ -1,16 +1,21 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 use ghast::{Account, Behavior, BotHandle, Client, ClientError, GameVersion, SessionEnd, Swarm, TickContext};
+use hickory_resolver::{proto::rr::RData, TokioResolver};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use slint::ComponentHandle;
 use std::collections::{BTreeMap, VecDeque};
-use std::net::IpAddr;
-use std::path::PathBuf;
-use std::process::Command;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{Pid, ProcessesToUpdate, System};
 
 slint::include_modules!();
@@ -44,7 +49,7 @@ enum UiEvent {
     StartRejected(String),
     UpdateMessage(String),
     UpdateStatus { generation: u64, message: String },
-    UpdateDownloaded { generation: u64, version: String, path: PathBuf },
+    UpdateDownloaded { generation: u64, version: String, path: PathBuf, sha256: String },
 }
 
 struct AfkBehavior {
@@ -90,6 +95,13 @@ impl Behavior for AfkBehavior {
 struct ActiveSwarm {
     swarm: Swarm,
     handles: Vec<(String, BotHandle<Result<SessionEnd, ClientError>>)>,
+}
+
+#[derive(Debug)]
+struct DownloadedUpdate {
+    version: String,
+    path: PathBuf,
+    sha256: String,
 }
 
 fn validate_config(
@@ -165,15 +177,101 @@ fn validate_config(
     })
 }
 
-fn endpoint(host: &str, port: u16) -> String {
-    match host.parse::<IpAddr>() {
-        Ok(IpAddr::V6(_)) => format!("[{host}]:{port}"),
-        _ => format!("{host}:{port}"),
+fn resolve_minecraft_srv(host: &str) -> Result<Option<(String, u16)>, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("No se pudo iniciar el resolvedor DNS: {error}"))?;
+    let resolver = TokioResolver::builder_tokio()
+        .map_err(|error| format!("No se pudo leer la configuración DNS del sistema: {error}"))?
+        .build();
+    let query = format!("_minecraft._tcp.{}.", host.trim_end_matches('.'));
+    let lookup = match runtime.block_on(resolver.srv_lookup(query)) {
+        Ok(lookup) => lookup,
+        Err(_) => return Ok(None),
+    };
+
+    let records: Vec<(u16, u16, u16, String)> = lookup
+        .iter()
+        .filter_map(|record| match record {
+            RData::SRV(srv) => Some((
+                srv.priority(),
+                srv.weight(),
+                srv.port(),
+                srv.target().to_utf8(),
+            )),
+            _ => None,
+        })
+        .collect();
+
+    if records.is_empty() {
+        return Ok(None);
     }
+    if records.iter().any(|record| record.3 == ".") {
+        return Err("El DNS indica que este dominio no ofrece un servicio Minecraft.".into());
+    }
+
+    let Some(best_priority) = records.iter().map(|record| record.0).min() else {
+        return Ok(None);
+    };
+    let candidates: Vec<_> = records
+        .into_iter()
+        .filter(|record| record.0 == best_priority)
+        .collect();
+    let total_weight: u64 = candidates.iter().map(|record| u64::from(record.1)).sum();
+
+    let selected = if total_weight == 0 {
+        candidates.first()
+    } else {
+        let tick = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64;
+        let slot = tick % total_weight;
+        let mut accumulated = 0_u64;
+        candidates.iter().find(|record| {
+            accumulated += u64::from(record.1);
+            slot < accumulated
+        })
+    };
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+
+    Ok(Some((selected.3.trim_end_matches('.').to_owned(), selected.2)))
+}
+
+fn resolve_server_address(host: &str, port: u16) -> Result<SocketAddr, String> {
+    let host = host.trim().trim_end_matches('.');
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return Ok(SocketAddr::new(ip, port));
+    }
+
+    // Minecraft SRV lookup applies to the default port. A custom port entered
+    // by the user must always take precedence over DNS SRV records.
+    if port == 25565 && host.contains('.') {
+        if let Some((srv_host, srv_port)) = resolve_minecraft_srv(host)? {
+            return (srv_host.as_str(), srv_port)
+                .to_socket_addrs()
+                .map_err(|error| {
+                    format!("No se pudo resolver el destino SRV '{srv_host}': {error}")
+                })?
+                .next()
+                .ok_or_else(|| {
+                    format!("El destino SRV '{srv_host}' no tiene direcciones IP.")
+                });
+        }
+    }
+
+    (host, port)
+        .to_socket_addrs()
+        .map_err(|error| format!("No se pudo resolver el servidor '{host}:{port}': {error}"))?
+        .next()
+        .ok_or_else(|| format!("No se encontraron direcciones IP para '{host}:{port}'."))
 }
 
 fn build_swarm(config: BotConfig, events: &Sender<UiEvent>) -> Result<ActiveSwarm, String> {
-    let target = endpoint(&config.host, config.port);
+    let address = resolve_server_address(&config.host, config.port)?;
     let mut clients = Vec::with_capacity(config.count);
     let mut names = Vec::with_capacity(config.count);
     let shared_chunks = ghast::world::SharedChunks::new();
@@ -183,9 +281,6 @@ fn build_swarm(config: BotConfig, events: &Sender<UiEvent>) -> Result<ActiveSwar
         let account = Account::offline(&name).map_err(|e| {
             format!("No se pudo preparar la identidad offline de {name}: {e}")
         })?;
-        let address = target
-            .parse()
-            .map_err(|e| format!("Dirección de servidor no válida: {e}"))?;
         let client = Client::new(address, GameVersion::V26_3, account).shared_chunks(&shared_chunks);
         names.push(name.clone());
         clients.push((name, client));
@@ -297,33 +392,21 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
 
 const GITHUB_REPO: &str = "Santyxs/Nemesis";
 
-fn powershell_command(script: &str) -> Command {
-    let mut powershell = Command::new("powershell.exe");
-    powershell.args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-Command",
-        script,
-    ]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        powershell.creation_flags(0x08000000);
-    }
-    powershell
+const MAX_UPDATE_BYTES: u64 = 256 * 1024 * 1024;
+const INSTALLER_WAIT: Duration = Duration::from_secs(90);
+const STARTUP_ACK_WAIT: Duration = Duration::from_secs(30);
+
+#[derive(Deserialize)]
+struct GitHubRelease {
+    tag_name: String,
+    assets: Vec<GitHubReleaseAsset>,
 }
 
-fn run_powershell(script: &str) -> Result<String, String> {
-    let output = powershell_command(script)
-        .output()
-        .map_err(|error| format!("No se pudo iniciar PowerShell: {error}"))?;
-    if !output.status.success() {
-        let error = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        return Err(if error.is_empty() { "PowerShell no pudo completar la operación.".into() } else { error });
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+#[derive(Deserialize)]
+struct GitHubReleaseAsset {
+    name: String,
+    browser_download_url: String,
+    digest: Option<String>,
 }
 
 fn parse_version(value: &str) -> Option<(u64, u64, u64)> {
@@ -332,45 +415,216 @@ fn parse_version(value: &str) -> Option<(u64, u64, u64)> {
     let major = parts.next()?.parse().ok()?;
     let minor = parts.next()?.parse().ok()?;
     let patch = parts.next()?.parse().ok()?;
-    if parts.next().is_some() { return None; }
+    if parts.next().is_some() {
+        return None;
+    }
     Some((major, minor, patch))
 }
 
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut file = File::open(path)
+        .map_err(|error| format!("No se pudo abrir {}: {error}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|error| format!("No se pudo leer {}: {error}", path.display()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn download_release_asset(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    expected_sha256: &str,
+    generation: u64,
+) -> Result<PathBuf, String> {
+    let mut response = client
+        .get(url)
+        .send()
+        .map_err(|error| format!("No se pudo descargar Nemesis.exe: {error}"))?
+        .error_for_status()
+        .map_err(|error| format!("GitHub rechazó la descarga: {error}"))?;
+
+    if response
+        .content_length()
+        .is_some_and(|length| length == 0 || length > MAX_UPDATE_BYTES)
+    {
+        return Err("El tamaño del ejecutable descargado no es válido.".into());
+    }
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "Nemesis-update-{}-{generation}-{nonce}.exe",
+        std::process::id()
+    ));
+
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|error| format!("No se pudo preparar el archivo temporal: {error}"))?;
+
+    let download_result = (|| -> Result<String, String> {
+        let mut hasher = Sha256::new();
+        let mut buffer = [0_u8; 64 * 1024];
+        let mut downloaded = 0_u64;
+
+        loop {
+            let read = response
+                .read(&mut buffer)
+                .map_err(|error| format!("La descarga se interrumpió: {error}"))?;
+            if read == 0 {
+                break;
+            }
+
+            downloaded = downloaded.saturating_add(read as u64);
+            if downloaded > MAX_UPDATE_BYTES {
+                return Err("El ejecutable supera el tamaño máximo permitido.".into());
+            }
+
+            output
+                .write_all(&buffer[..read])
+                .map_err(|error| format!("No se pudo guardar la descarga: {error}"))?;
+            hasher.update(&buffer[..read]);
+        }
+
+        if downloaded == 0 {
+            return Err("GitHub devolvió un ejecutable vacío.".into());
+        }
+
+        output
+            .flush()
+            .and_then(|_| output.sync_all())
+            .map_err(|error| format!("No se pudo finalizar el archivo descargado: {error}"))?;
+
+        Ok(format!("{:x}", hasher.finalize()))
+    })();
+
+    let actual_sha256 = match download_result {
+        Ok(hash) => hash,
+        Err(error) => {
+            drop(output);
+            let _ = fs::remove_file(&path);
+            return Err(error);
+        }
+    };
+    drop(output);
+
+    if actual_sha256 != expected_sha256.to_ascii_lowercase() {
+        let _ = fs::remove_file(&path);
+        return Err(
+            "La verificación SHA-256 ha fallado. El ejecutable descargado no coincide con la Release."
+                .into(),
+        );
+    }
+
+    Ok(path)
+}
+
 fn check_for_updates(generation: u64, events: Sender<UiEvent>) {
-    let script = format!(r#"
-$ErrorActionPreference = 'Stop'
-$headers = @{{ 'User-Agent' = 'Nemesis-Updater' }}
-$release = Invoke-RestMethod -Uri 'https://api.github.com/repos/{}/releases/latest' -Headers $headers
-$tag = [string]$release.tag_name
-$asset = $release.assets | Where-Object {{ $_.name -eq 'Nemesis.exe' }} | Select-Object -First 1
-if (-not $asset) {{ throw 'La última Release no contiene el archivo Nemesis.exe.' }}
-$url = [string]$asset.browser_download_url
-if (-not $url.StartsWith('https://github.com/{}/releases/download/')) {{ throw 'La URL del ejecutable no pertenece al repositorio oficial.' }}
-$temp = Join-Path ([System.IO.Path]::GetTempPath()) ('Nemesis-update-' + [guid]::NewGuid().ToString() + '.exe')
-Invoke-WebRequest -Uri $url -Headers $headers -OutFile $temp
-Write-Output ($tag + '|' + $temp)
-"#, GITHUB_REPO, GITHUB_REPO);
-    let result = run_powershell(&script).and_then(|output| {
-        let (tag, path) = output.rsplit_once('|').ok_or_else(|| "GitHub devolvió una respuesta de actualización no válida.".to_string())?;
-        let latest = parse_version(tag).ok_or_else(|| format!("La versión publicada '{tag}' no tiene un formato válido."))?;
-        let current = parse_version(env!("CARGO_PKG_VERSION")).ok_or_else(|| "La versión instalada no tiene un formato válido.".to_string())?;
+    let result = (|| -> Result<Option<DownloadedUpdate>, String> {
+        let client = reqwest::blocking::Client::builder()
+            .user_agent("Nemesis-Updater")
+            .timeout(Duration::from_secs(300))
+            .build()
+            .map_err(|error| format!("No se pudo preparar la conexión con GitHub: {error}"))?;
+
+        let release: GitHubRelease = client
+            .get(format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest"))
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .map_err(|error| format!("No se pudo consultar GitHub: {error}"))?
+            .error_for_status()
+            .map_err(|error| format!("GitHub no pudo devolver la última Release: {error}"))?
+            .json()
+            .map_err(|error| format!("La respuesta de GitHub no es válida: {error}"))?;
+
+        let latest = parse_version(&release.tag_name).ok_or_else(|| {
+            format!(
+                "La versión publicada '{}' no tiene un formato válido.",
+                release.tag_name
+            )
+        })?;
+        let current = parse_version(env!("CARGO_PKG_VERSION"))
+            .ok_or_else(|| "La versión instalada no tiene un formato válido.".to_string())?;
+
         if latest <= current {
-            let _ = std::fs::remove_file(path);
-            return Err(format!("AL_DIA|{}", tag.trim_start_matches('v')));
+            return Ok(None);
         }
-        let path = PathBuf::from(path);
-        if !path.is_file() { return Err("La descarga no se ha guardado correctamente.".into()); }
-        Ok((tag.trim_start_matches('v').to_owned(), path))
-    });
+
+        let asset = release
+            .assets
+            .iter()
+            .find(|asset| asset.name == "Nemesis.exe")
+            .ok_or_else(|| "La última Release no contiene el archivo Nemesis.exe.".to_string())?;
+
+        let parsed_url = reqwest::Url::parse(&asset.browser_download_url)
+            .map_err(|error| format!("GitHub devolvió una URL de descarga no válida: {error}"))?;
+        if parsed_url.scheme() != "https"
+            || parsed_url.host_str() != Some("github.com")
+            || !parsed_url
+                .path()
+                .starts_with(&format!("/{GITHUB_REPO}/releases/download/"))
+        {
+            return Err("La URL del ejecutable no pertenece al repositorio oficial.".into());
+        }
+
+        let expected_sha256 = asset
+            .digest
+            .as_deref()
+            .and_then(|digest| digest.strip_prefix("sha256:"))
+            .filter(|digest| {
+                digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+            .ok_or_else(|| {
+                "La Release no proporciona un SHA-256 válido para verificar el ejecutable."
+                    .to_string()
+            })?;
+
+        let path = download_release_asset(
+            &client,
+            &asset.browser_download_url,
+            expected_sha256,
+            generation,
+        )?;
+
+        Ok(Some(DownloadedUpdate {
+            version: release.tag_name.trim_start_matches('v').to_owned(),
+            path,
+            sha256: expected_sha256.to_ascii_lowercase(),
+        }))
+    })();
+
     match result {
-        Ok((version, path)) => {
-            let _ = events.send(UiEvent::UpdateDownloaded { generation, version, path });
+        Ok(Some(update)) => {
+            let cleanup_path = update.path.clone();
+            if events
+                .send(UiEvent::UpdateDownloaded {
+                    generation,
+                    version: update.version,
+                    path: update.path,
+                    sha256: update.sha256,
+                })
+                .is_err()
+            {
+                let _ = fs::remove_file(cleanup_path);
+            }
         }
-        Err(message) if message.starts_with("AL_DIA|") => {
-            let version = message.trim_start_matches("AL_DIA|");
+        Ok(None) => {
             let _ = events.send(UiEvent::UpdateStatus {
                 generation,
-                message: format!("Ya tienes la última versión ({version})."),
+                message: format!("Ya tienes la última versión ({}).", env!("CARGO_PKG_VERSION")),
             });
         }
         Err(error) => {
@@ -382,51 +636,378 @@ Write-Output ($tag + '|' + $temp)
     }
 }
 
-fn install_update(path: PathBuf, events: Sender<UiEvent>, commands: Sender<SupervisorCommand>) {
+fn rollback_update(destination: &Path, backup: &Path) -> Result<(), String> {
+    match fs::remove_file(destination) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(format!(
+                "No se pudo retirar el ejecutable nuevo para restaurar la copia: {error}"
+            ));
+        }
+    }
+
+    if fs::rename(backup, destination).is_ok() {
+        return Ok(());
+    }
+
+    // If Windows refuses the rename (for example, because security software
+    // temporarily holds the backup), restore through a verified sibling copy.
+    let restore = backup.with_extension("restore.tmp");
+    fs::copy(backup, &restore)
+        .map_err(|error| format!("No se pudo copiar la versión anterior para restaurarla: {error}"))?;
+
+    let backup_hash = sha256_file(backup)?;
+    let restore_hash = sha256_file(&restore)?;
+    if backup_hash != restore_hash {
+        let _ = fs::remove_file(&restore);
+        return Err("La copia de recuperación no coincide con el ejecutable anterior.".into());
+    }
+
+    if let Err(error) = fs::rename(&restore, destination) {
+        let _ = fs::remove_file(&restore);
+        return Err(format!("No se pudo colocar la copia de recuperación: {error}"));
+    }
+
+    let _ = fs::remove_file(backup);
+    Ok(())
+}
+
+fn wait_for_updated_app(child: &mut Child, acknowledgement: &Path) -> Result<(), String> {
+    let started = Instant::now();
+
+    loop {
+        if acknowledgement.is_file() {
+            let _ = fs::remove_file(acknowledgement);
+            return Ok(());
+        }
+
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return Err(format!(
+                    "La nueva versión se cerró antes de inicializar la interfaz (código: {status})."
+                ));
+            }
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("No se pudo comprobar el arranque de Nemesis: {error}"));
+            }
+        }
+
+        if started.elapsed() >= STARTUP_ACK_WAIT {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = fs::remove_file(acknowledgement);
+            return Err(
+                "La nueva versión no confirmó el inicio de su interfaz. Se restaurará la versión anterior."
+                    .into(),
+            );
+        }
+
+        thread::sleep(Duration::from_millis(200));
+    }
+}
+
+fn apply_update_helper(
+    source: &Path,
+    destination: &Path,
+    expected_sha256: &str,
+    helper_path: &Path,
+) -> Result<(), String> {
+    let expected_sha256 = expected_sha256.to_ascii_lowercase();
+    let source_hash = sha256_file(source)?;
+    if source_hash != expected_sha256 {
+        return Err("El archivo temporal no supera la verificación SHA-256.".into());
+    }
+
+    let parent = destination
+        .parent()
+        .ok_or_else(|| "No se pudo localizar la carpeta de instalación de Nemesis.".to_string())?;
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let staged = parent.join(format!(".nemesis-update-{}-{nonce}.exe", std::process::id()));
+    let backup = parent.join(format!(".nemesis-backup-{}-{nonce}.exe", std::process::id()));
+    let acknowledgement = std::env::temp_dir().join(format!(
+        "Nemesis-startup-ack-{}-{nonce}.tmp",
+        std::process::id()
+    ));
+
+    if let Err(error) = fs::copy(source, &staged) {
+        let _ = fs::remove_file(&staged);
+        return Err(format!(
+            "No se pudo preparar el nuevo ejecutable junto a Nemesis: {error}"
+        ));
+    }
+
+    let staged_hash = match sha256_file(&staged) {
+        Ok(hash) => hash,
+        Err(error) => {
+            let _ = fs::remove_file(&staged);
+            return Err(error);
+        }
+    };
+    if staged_hash != expected_sha256 {
+        let _ = fs::remove_file(&staged);
+        return Err("La copia preparada para instalar no supera la verificación SHA-256.".into());
+    }
+
+    let started = Instant::now();
+    loop {
+        match fs::rename(destination, &backup) {
+            Ok(()) => break,
+            Err(error) if started.elapsed() < INSTALLER_WAIT => {
+                let _ = error;
+                thread::sleep(Duration::from_millis(250));
+            }
+            Err(error) => {
+                let _ = fs::remove_file(&staged);
+                return Err(format!(
+                    "Windows no liberó Nemesis.exe para sustituirlo. No se ha modificado la instalación: {error}"
+                ));
+            }
+        }
+    }
+
+    if let Err(error) = fs::rename(&staged, destination) {
+        let rollback = rollback_update(destination, &backup);
+        let _ = fs::remove_file(&staged);
+        return Err(match rollback {
+            Ok(()) => format!("No se pudo instalar la nueva versión: {error}. Se restauró la versión anterior."),
+            Err(rollback_error) => format!(
+                "No se pudo instalar la nueva versión: {error}. {rollback_error}"
+            ),
+        });
+    }
+
+    let installed_hash = match sha256_file(destination) {
+        Ok(hash) => hash,
+        Err(error) => {
+            let rollback = rollback_update(destination, &backup);
+            return Err(format!(
+                "No se pudo verificar el ejecutable instalado: {error}. {}",
+                rollback.err().unwrap_or_else(|| "Se restauró la versión anterior.".into())
+            ));
+        }
+    };
+    if installed_hash != expected_sha256 {
+        let rollback = rollback_update(destination, &backup);
+        return Err(format!(
+            "La verificación del ejecutable instalado ha fallado. {}",
+            rollback.err().unwrap_or_else(|| "Se restauró la versión anterior.".into())
+        ));
+    }
+
+    let mut restart = Command::new(destination);
+    restart
+        .arg("--cleanup-installer")
+        .arg(helper_path)
+        .arg("--update-startup-ack")
+        .arg(&acknowledgement);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        restart.creation_flags(0x08000000);
+    }
+
+    let mut child = match restart.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            let rollback = rollback_update(destination, &backup);
+            return Err(format!(
+                "No se pudo iniciar la nueva versión de Nemesis: {error}. {}",
+                rollback.err().unwrap_or_else(|| "Se restauró la versión anterior.".into())
+            ));
+        }
+    };
+
+    if let Err(error) = wait_for_updated_app(&mut child, &acknowledgement) {
+        let rollback = rollback_update(destination, &backup);
+        return Err(format!(
+            "{error} {}",
+            rollback.err().unwrap_or_else(|| "Se restauró la versión anterior.".into())
+        ));
+    }
+
+    let _ = fs::remove_file(source);
+    let _ = fs::remove_file(backup);
+    Ok(())
+}
+
+#[cfg(windows)]
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn MessageBoxW(
+        window: *mut std::ffi::c_void,
+        text: *const u16,
+        caption: *const u16,
+        kind: u32,
+    ) -> i32;
+}
+
+fn show_update_error(message: &str) {
+    #[cfg(windows)]
+    {
+        let text: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+        let caption: Vec<u16> = "Nemesis · Error al actualizar"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        unsafe {
+            MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), 0x10);
+        }
+    }
+    #[cfg(not(windows))]
+    eprintln!("Nemesis update error: {message}");
+}
+
+fn launch_recovery(destination: &Path, helper_path: &Path) {
+    let mut restart = Command::new(destination);
+    restart.arg("--cleanup-installer").arg(helper_path);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        restart.creation_flags(0x08000000);
+    }
+    let _ = restart.spawn();
+}
+
+fn schedule_helper_cleanup(helper_path: PathBuf) {
+    let _ = thread::Builder::new()
+        .name("nemesis-installer-cleanup".into())
+        .spawn(move || {
+            for _ in 0..120 {
+                match fs::remove_file(&helper_path) {
+                    Ok(()) => break,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+                    Err(_) => thread::sleep(Duration::from_millis(250)),
+                }
+            }
+        });
+}
+
+fn install_update(
+    update: DownloadedUpdate,
+    events: Sender<UiEvent>,
+    commands: Sender<SupervisorCommand>,
+) {
     let current_exe = match std::env::current_exe() {
         Ok(path) => path,
-        Err(error) => { let _ = events.send(UiEvent::UpdateMessage(format!("No se pudo localizar Nemesis.exe: {error}"))); return; }
-    };
-    let current = current_exe.to_string_lossy().to_string();
-    let downloaded = path.to_string_lossy().to_string();
-    let pid = std::process::id();
-    let script = format!(r#"
-$ErrorActionPreference = 'Stop'
-$processId = {pid}
-$source = '{downloaded}'
-$destination = '{current}'
-while (Get-Process -Id $processId -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 400 }}
-Move-Item -LiteralPath $source -Destination $destination -Force
-Start-Process -FilePath $destination
-"#, pid=pid, downloaded=downloaded.replace('\'', "''"), current=current.replace('\'', "''"));
-    let launch = powershell_command(&script).spawn();
-    match launch {
-        Ok(_) => {
-            let _ = events.send(UiEvent::UpdateMessage("Instalando la actualización y reiniciando Nemesis...".into()));
-            let _ = commands.send(SupervisorCommand::Shutdown);
-            slint::quit_event_loop().ok();
+        Err(error) => {
+            let _ = fs::remove_file(&update.path);
+            let _ = events.send(UiEvent::UpdateMessage(format!(
+                "No se pudo localizar Nemesis.exe: {error}"
+            )));
+            return;
         }
-        Err(error) => { let _ = events.send(UiEvent::UpdateMessage(format!("No se pudo iniciar la instalación: {error}"))); }
+    };
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let helper_path = std::env::temp_dir().join(format!(
+        "Nemesis-installer-{}-{nonce}.exe",
+        std::process::id()
+    ));
+
+    if let Err(error) = fs::copy(&current_exe, &helper_path) {
+        let _ = fs::remove_file(&update.path);
+        let _ = events.send(UiEvent::UpdateMessage(format!(
+            "No se pudo preparar el instalador auxiliar: {error}"
+        )));
+        return;
+    }
+
+    let mut installer = Command::new(&helper_path);
+    installer
+        .arg("--apply-update")
+        .arg(&update.path)
+        .arg(&current_exe)
+        .arg(&update.sha256);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        installer.creation_flags(0x08000000);
+    }
+
+    match installer.spawn() {
+        Ok(child) => {
+            drop(child);
+            let _ = events.send(UiEvent::UpdateMessage(format!(
+                "Instalando la versión {} y reiniciando Nemesis...",
+                update.version
+            )));
+            let _ = commands.send(SupervisorCommand::Shutdown);
+            let _ = slint::quit_event_loop();
+        }
+        Err(error) => {
+            let _ = fs::remove_file(&helper_path);
+            let _ = fs::remove_file(&update.path);
+            let _ = events.send(UiEvent::UpdateMessage(format!(
+                "No se pudo iniciar el instalador auxiliar: {error}"
+            )));
+        }
     }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args
+        .get(1)
+        .is_some_and(|argument| argument.to_string_lossy() == "--apply-update")
+    {
+        if args.len() != 5 {
+            return Err("Parámetros del instalador auxiliar no válidos.".into());
+        }
+
+        let source = PathBuf::from(&args[2]);
+        let destination = PathBuf::from(&args[3]);
+        let expected_sha256 = args[4].to_string_lossy().to_string();
+        let helper_path = std::env::current_exe()?;
+
+        if let Err(error) =
+            apply_update_helper(&source, &destination, &expected_sha256, &helper_path)
+        {
+            let _ = fs::remove_file(&source);
+            show_update_error(&error);
+            launch_recovery(&destination, &helper_path);
+        }
+        return Ok(());
+    }
+
+    let cleanup_helper = args
+        .windows(2)
+        .find(|pair| pair[0].to_string_lossy() == "--cleanup-installer")
+        .map(|pair| PathBuf::from(&pair[1]));
+    let startup_ack = args
+        .windows(2)
+        .find(|pair| pair[0].to_string_lossy() == "--update-startup-ack")
+        .map(|pair| PathBuf::from(&pair[1]));
+
+    if let Some(helper_path) = cleanup_helper {
+        schedule_helper_cleanup(helper_path);
+    }
+
     let ui = MainWindow::new()?;
     ui.set_version_text(format!("Versión {}", env!("CARGO_PKG_VERSION")).into());
     let (command_tx, command_rx) = mpsc::channel::<SupervisorCommand>();
     let (event_tx, event_rx) = mpsc::channel::<UiEvent>();
-    let update_path = Arc::new(Mutex::new(None::<PathBuf>));
+    let update_package = Arc::new(Mutex::new(None::<DownloadedUpdate>));
     let update_generation = Arc::new(AtomicU64::new(0));
 
     let check_events = event_tx.clone();
     let check_generation = update_generation.clone();
-    let check_path = update_path.clone();
+    let check_package = update_package.clone();
     ui.on_check_updates_requested(move || {
         let generation = check_generation.fetch_add(1, Ordering::Relaxed) + 1;
-        if let Ok(mut slot) = check_path.lock()
-            && let Some(path) = slot.take()
+        if let Ok(mut slot) = check_package.lock()
+            && let Some(update) = slot.take()
         {
-            let _ = std::fs::remove_file(path);
+            let _ = fs::remove_file(update.path);
         }
         let events = check_events.clone();
         let _ = events.send(UiEvent::UpdateStatus {
@@ -440,11 +1021,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let install_events = event_tx.clone();
     let install_commands = command_tx.clone();
-    let install_path = update_path.clone();
+    let install_package = update_package.clone();
     ui.on_install_update_requested(move || {
-        let path = install_path.lock().ok().and_then(|mut slot| slot.take());
-        if let Some(path) = path {
-            install_update(path, install_events.clone(), install_commands.clone());
+        let update = install_package.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(update) = update {
+            install_update(update, install_events.clone(), install_commands.clone());
         }
     });
 
@@ -499,11 +1080,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut system = System::new();
     let pid = Pid::from_u32(std::process::id());
 
+    let mut startup_ack_pending = startup_ack;
     let refresh_timer = slint::Timer::default();
     refresh_timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(500),
         move || {
+            // Acknowledge only from the Slint event loop, after the window has
+            // been shown and the UI has started processing its first timer tick.
+            if let Some(acknowledgement) = startup_ack_pending.take()
+                && let Err(error) = fs::write(&acknowledgement, b"ready")
+            {
+                log_lines.push_back(format!("No se pudo confirmar el arranque: {error}"));
+            }
+
             while let Ok(event) = event_rx.try_recv() {
                 match event {
                     UiEvent::Log(message) => {
@@ -565,19 +1155,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         if let Some(window) = ui_weak.upgrade() { window.set_update_status_text(message.into()); window.set_update_ready(false); }
                     }
                     UiEvent::UpdateStatus { .. } => {}
-                    UiEvent::UpdateDownloaded { generation, version, path } if generation >= latest_update_generation => {
+                    UiEvent::UpdateDownloaded { generation, version, path, sha256 } if generation >= latest_update_generation => {
                         latest_update_generation = generation;
-                        if let Ok(mut slot) = update_path.lock()
-                            && let Some(previous) = slot.replace(path)
+                        if let Ok(mut slot) = update_package.lock()
+                            && let Some(previous) = slot.replace(DownloadedUpdate {
+                                version: version.clone(),
+                                path,
+                                sha256,
+                            })
                         {
-                            let _ = std::fs::remove_file(previous);
+                            let _ = fs::remove_file(previous.path);
                         }
                         if let Some(window) = ui_weak.upgrade() {
-                            window.set_update_status_text(format!("Nueva versión {version} descargada. Lista para instalar.").into());
+                            window.set_update_status_text(format!("Nueva versión {version} descargada y verificada. Lista para instalar.").into());
                             window.set_update_ready(true);
                         }
                     }
-                    UiEvent::UpdateDownloaded { path, .. } => { let _ = std::fs::remove_file(path); }
+                    UiEvent::UpdateDownloaded { path, .. } => { let _ = fs::remove_file(path); }
                 }
             }
 
@@ -609,7 +1203,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     );
 
-    ui.run()?;
+    // Show the actual application window before acknowledging a successful
+    // update. The first UI timer tick sends the acknowledgement to the helper.
+    ui.show()?;
+    let event_loop_result = slint::run_event_loop();
+    let hide_result = ui.hide();
+    event_loop_result?;
+    hide_result?;
+    if let Ok(mut slot) = update_package.lock()
+        && let Some(update) = slot.take()
+    {
+        let _ = fs::remove_file(update.path);
+    }
     let _ = command_tx.send(SupervisorCommand::Shutdown);
     let _ = supervisor.join();
     Ok(())
