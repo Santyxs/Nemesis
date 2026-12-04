@@ -1,6 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-use ghast::{connect::TargetAddr, Account, Behavior, BotHandle, Client, ClientError, GameVersion, SessionEnd, Swarm, TickContext};
+use ghast::{connect::TargetAddr, Account, Behavior, BotHandle, Client, ClientError, GameVersion, Interests, SessionEnd, Swarm, TickContext};
 use hickory_resolver::TokioResolver;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{Pid, ProcessesToUpdate, System};
@@ -23,7 +23,7 @@ slint::include_modules!();
 const MAX_BOTS: usize = 100;
 const MAX_USERNAME_LENGTH: usize = 16;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct BotConfig {
     host: String,
     port: u16,
@@ -37,14 +37,33 @@ enum SupervisorCommand {
     Start(BotConfig),
     Reject(String),
     Stop,
+    BotAction { name: String, action: String },
+    BotChat { name: String, message: String },
+    BulkAction(String),
     Shutdown,
+}
+
+enum BotControl {
+    Pause(bool),
+    Chat(String),
+}
+
+struct ManagedBot {
+    name: String,
+    handle: BotHandle<Result<SessionEnd, ClientError>>,
+    controls: Sender<BotControl>,
 }
 
 enum UiEvent {
     Log(String),
-    Started { names: Vec<String>, workers: usize },
+    Started { names: Vec<String>, workers: usize, server: String },
     BotJoined(String),
     BotEnded { name: String, detail: String },
+    BotLog { name: String, message: String },
+    BotPaused { name: String, paused: bool },
+    BotStopping(String),
+    BotRestarting(String),
+    BotRestarted(String),
     Stopped { aborted: usize, stuck_workers: usize },
     StartRejected(String),
     UpdateMessage(String),
@@ -55,15 +74,19 @@ enum UiEvent {
 struct AfkBehavior {
     name: String,
     events: Sender<UiEvent>,
+    controls: Receiver<BotControl>,
+    paused: bool,
     join_reported: bool,
     dead_ticks: u32,
 }
 
 impl AfkBehavior {
-    fn new(name: String, events: Sender<UiEvent>) -> Self {
+    fn new(name: String, events: Sender<UiEvent>, controls: Receiver<BotControl>) -> Self {
         Self {
             name,
             events,
+            controls,
+            paused: false,
             join_reported: false,
             dead_ticks: 0,
         }
@@ -75,10 +98,51 @@ impl Behavior for AfkBehavior {
         "nemesis-afk"
     }
 
+    fn interests(&self) -> Interests {
+        Interests::CHAT
+    }
+
     fn tick(&mut self, ctx: &mut TickContext<'_>) {
         if !self.join_reported {
             let _ = self.events.send(UiEvent::BotJoined(self.name.clone()));
             self.join_reported = true;
+        }
+
+        loop {
+            match self.controls.try_recv() {
+                Ok(BotControl::Pause(paused)) => {
+                    self.paused = paused;
+                    let _ = self.events.send(UiEvent::BotPaused {
+                        name: self.name.clone(),
+                        paused,
+                    });
+                    let message = if paused { "Actividad pausada." } else { "Actividad reanudada." };
+                    let _ = self.events.send(UiEvent::BotLog {
+                        name: self.name.clone(),
+                        message: message.into(),
+                    });
+                }
+                Ok(BotControl::Chat(message)) => {
+                    ctx.chat(message.clone());
+                    let _ = self.events.send(UiEvent::BotLog {
+                        name: self.name.clone(),
+                        message: format!("Mensaje enviado: {message}"),
+                    });
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => break,
+            }
+        }
+
+        for message in &ctx.events().chat {
+            let _ = self.events.send(UiEvent::BotLog {
+                name: self.name.clone(),
+                message: format!("CHAT: {}", message.plain()),
+            });
+        }
+
+        if self.paused {
+            return;
         }
 
         if ctx.is_dead() {
@@ -94,7 +158,10 @@ impl Behavior for AfkBehavior {
 
 struct ActiveSwarm {
     swarm: Swarm,
-    handles: Vec<(String, BotHandle<Result<SessionEnd, ClientError>>)>,
+    bots: Vec<ManagedBot>,
+    config: BotConfig,
+    address: SocketAddr,
+    shared_chunks: ghast::world::SharedChunks,
 }
 
 #[derive(Debug)]
@@ -259,65 +326,81 @@ fn resolve_server_address(host: &str, port: u16) -> Result<SocketAddr, String> {
         .ok_or_else(|| format!("No se encontraron direcciones IP para '{host}:{port}'."))
 }
 
+fn spawn_managed_bot(
+    swarm: &Swarm,
+    name: String,
+    address: SocketAddr,
+    shared_chunks: &ghast::world::SharedChunks,
+    events: &Sender<UiEvent>,
+) -> Result<ManagedBot, String> {
+    let account = Account::offline(&name)
+        .map_err(|error| format!("No se pudo preparar la identidad offline de {name}: {error}"))?;
+    let client = Client::new(TargetAddr::Ip(address), GameVersion::V26_3, account)
+        .shared_chunks(shared_chunks);
+    let (control_tx, control_rx) = mpsc::channel();
+    let bot_name = name.clone();
+    let bot_events = events.clone();
+    let handle = swarm.spawn(move |bot| async move {
+        let mut behavior = AfkBehavior::new(bot_name.clone(), bot_events.clone(), control_rx);
+        let result = client.run_until(&mut behavior, bot.stopped()).await;
+        let detail = match &result {
+            Ok(end) => format!("Sesión finalizada: {end:?}"),
+            Err(error) => format!("Error de conexión: {error}"),
+        };
+        let _ = bot_events.send(UiEvent::BotEnded {
+            name: bot_name,
+            detail,
+        });
+        result
+    });
+    Ok(ManagedBot {
+        name,
+        handle,
+        controls: control_tx,
+    })
+}
+
 fn build_swarm(config: BotConfig, events: &Sender<UiEvent>) -> Result<ActiveSwarm, String> {
     let address = resolve_server_address(&config.host, config.port)?;
-    let mut clients = Vec::with_capacity(config.count);
-    let mut names = Vec::with_capacity(config.count);
     let shared_chunks = ghast::world::SharedChunks::new();
-
-    for index in 1..=config.count {
-        let name = format!("{}{index}", config.prefix);
-        let account = Account::offline(&name).map_err(|e| {
-            format!("No se pudo preparar la identidad offline de {name}: {e}")
-        })?;
-        let client = Client::new(TargetAddr::Ip(address), GameVersion::V26_3, account)
-            .shared_chunks(&shared_chunks);
-        names.push(name.clone());
-        clients.push((name, client));
-    }
-
     let swarm = Swarm::builder()
         .workers(config.workers)
         .join_delay(Duration::from_millis(config.join_delay_ms))
         .thread_name("nemesis-swarm")
         .build()
-        .map_err(|e| format!("No se pudieron iniciar los trabajadores de Ghast: {e}"))?;
+        .map_err(|error| format!("No se pudieron iniciar los trabajadores de Ghast: {error}"))?;
 
+    let names = (1..=config.count)
+        .map(|index| format!("{}{index}", config.prefix))
+        .collect::<Vec<_>>();
     let _ = events.send(UiEvent::Started {
-        names,
+        names: names.clone(),
         workers: config.workers,
+        server: format!("{}:{} · Minecraft 26.3 · Offline", config.host, config.port),
     });
 
-    let mut handles = Vec::with_capacity(clients.len());
-    for (name, client) in clients {
-        let bot_name = name.clone();
-        let bot_events = events.clone();
-        let handle = swarm.spawn(move |bot| async move {
-            let mut behavior = AfkBehavior::new(bot_name.clone(), bot_events.clone());
-            let result = client.run_until(&mut behavior, bot.stopped()).await;
-            let detail = match &result {
-                Ok(end) => format!("Sesión finalizada: {end:?}"),
-                Err(error) => format!("Error de conexión: {error}"),
-            };
-            let _ = bot_events.send(UiEvent::BotEnded {
-                name: bot_name,
-                detail,
-            });
-            result
-        });
-        handles.push((name, handle));
+    let mut bots = Vec::with_capacity(config.count);
+    for name in names {
+        match spawn_managed_bot(&swarm, name, address, &shared_chunks, events) {
+            Ok(bot) => bots.push(bot),
+            Err(error) => {
+                let _ = swarm.shutdown(Duration::from_secs(2));
+                return Err(error);
+            }
+        }
     }
 
-    Ok(ActiveSwarm { swarm, handles })
+    Ok(ActiveSwarm {
+        swarm,
+        bots,
+        config,
+        address,
+        shared_chunks,
+    })
 }
 
 fn stop_active(active: ActiveSwarm, events: &Sender<UiEvent>) {
-    let ActiveSwarm { swarm, handles } = active;
-    let report = swarm.shutdown(Duration::from_secs(5));
-    // `Swarm::shutdown` already waits for normal exits and aborts the remaining
-    // async tasks. Dropping the handles is intentional: a worker blocked inside
-    // a bot can be detached by Ghast, so joining it here could freeze the UI.
-    drop(handles);
+    let report = active.swarm.shutdown(Duration::from_secs(5));
     let _ = events.send(UiEvent::Stopped {
         aborted: report.aborted,
         stuck_workers: report.stuck_workers,
@@ -326,6 +409,7 @@ fn stop_active(active: ActiveSwarm, events: &Sender<UiEvent>) {
 
 fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent>) {
     let mut active: Option<ActiveSwarm> = None;
+    let mut last_config: Option<BotConfig> = None;
 
     while let Ok(command) = commands.recv() {
         match command {
@@ -342,8 +426,9 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
                     config.count, config.host, config.port
                 )));
 
-                match build_swarm(config, &events) {
+                match build_swarm(config.clone(), &events) {
                     Ok(swarm) => {
+                        last_config = Some(config);
                         let _ = events.send(UiEvent::Log(
                             "Grupo creado. Esperando las conexiones al servidor...".into(),
                         ));
@@ -358,6 +443,126 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
             SupervisorCommand::Reject(error) => {
                 let _ = events.send(UiEvent::StartRejected(error.clone()));
                 let _ = events.send(UiEvent::Log(format!("ERROR: {error}")));
+            }
+            SupervisorCommand::BotAction { name, action } => {
+                let Some(group) = active.as_mut() else {
+                    let _ = events.send(UiEvent::Log("No hay bots activos que administrar.".into()));
+                    continue;
+                };
+                let Some(index) = group.bots.iter().position(|bot| bot.name == name) else {
+                    let _ = events.send(UiEvent::Log(format!("No se encontró el bot {name}.")));
+                    continue;
+                };
+
+                match action.as_str() {
+                    "disconnect" => {
+                        group.bots[index].handle.stop();
+                        let _ = events.send(UiEvent::BotStopping(name.clone()));
+                        let _ = events.send(UiEvent::Log(format!("Desconexión solicitada para {name}.")));
+                    }
+                    "pause" | "resume" => {
+                        let paused = action == "pause";
+                        let _ = group.bots[index].controls.send(BotControl::Pause(paused));
+                    }
+                    "restart" | "reconnect" => {
+                        group.bots[index].handle.stop();
+                        let _ = events.send(UiEvent::BotRestarting(name.clone()));
+                        let replacement = spawn_managed_bot(
+                            &group.swarm,
+                            name.clone(),
+                            group.address,
+                            &group.shared_chunks,
+                            &events,
+                        );
+                        match replacement {
+                            Ok(bot) => {
+                                group.bots[index] = bot;
+                                let _ = events.send(UiEvent::BotRestarted(name.clone()));
+                                let _ = events.send(UiEvent::Log(format!("Reinicio solicitado para {name}.")));
+                            }
+                            Err(error) => {
+                                let _ = events.send(UiEvent::BotLog { name: name.clone(), message: error.clone() });
+                                let _ = events.send(UiEvent::Log(error));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            SupervisorCommand::BotChat { name, message } => {
+                if message.trim().is_empty() {
+                    continue;
+                }
+                if let Some(group) = active.as_ref()
+                    && let Some(bot) = group.bots.iter().find(|bot| bot.name == name)
+                {
+                    if bot.controls.send(BotControl::Chat(message.clone())).is_err() {
+                        let _ = events.send(UiEvent::BotLog {
+                            name: name.clone(),
+                            message: "No se pudo enviar el mensaje: el bot ya no está disponible.".into(),
+                        });
+                    }
+                }
+            }
+            SupervisorCommand::BulkAction(action) => {
+                match action.as_str() {
+                    "connect" => {
+                        if active.is_none() {
+                            if let Some(config) = last_config.clone() {
+                                match build_swarm(config, &events) {
+                                    Ok(group) => active = Some(group),
+                                    Err(error) => {
+                                        let _ = events.send(UiEvent::StartRejected(error.clone()));
+                                        let _ = events.send(UiEvent::Log(error));
+                                    }
+                                }
+                            } else {
+                                let _ = events.send(UiEvent::Log("Configura e inicia un grupo desde el panel de control primero.".into()));
+                            }
+                        }
+                    }
+                    "disconnect" => {
+                        if let Some(group) = active.take() {
+                            stop_active(group, &events);
+                        }
+                    }
+                    "pause" | "resume" => {
+                        if let Some(group) = active.as_ref() {
+                            let paused = action == "pause";
+                            for bot in &group.bots {
+                                let _ = bot.controls.send(BotControl::Pause(paused));
+                            }
+                        }
+                    }
+                    "restart" => {
+                        if let Some(group) = active.take() {
+                            let config = group.config.clone();
+                            stop_active(group, &events);
+                            match build_swarm(config.clone(), &events) {
+                                Ok(restarted) => {
+                                    last_config = Some(config);
+                                    active = Some(restarted);
+                                }
+                                Err(error) => {
+                                    let _ = events.send(UiEvent::StartRejected(error.clone()));
+                                    let _ = events.send(UiEvent::Log(error));
+                                }
+                            }
+                        } else if let Some(config) = last_config.clone() {
+                            match build_swarm(config.clone(), &events) {
+                                Ok(restarted) => {
+                                    active = Some(restarted);
+                                    last_config = Some(config);
+                                }
+                                Err(error) => {
+                                    let _ = events.send(UiEvent::StartRejected(error.clone()));
+                                    let _ = events.send(UiEvent::Log(error));
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             }
             SupervisorCommand::Stop => {
                 if let Some(previous) = active.take() {
@@ -1060,9 +1265,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = stop_sender.send(SupervisorCommand::Stop);
     });
 
+    let bot_action_sender = command_tx.clone();
+    ui.on_bot_action(move |name, action| {
+        let _ = bot_action_sender.send(SupervisorCommand::BotAction {
+            name: name.to_string(),
+            action: action.to_string(),
+        });
+    });
+
+    let bot_chat_sender = command_tx.clone();
+    ui.on_bot_chat(move |name, message| {
+        let _ = bot_chat_sender.send(SupervisorCommand::BotChat {
+            name: name.to_string(),
+            message: message.to_string(),
+        });
+    });
+
+    let bulk_action_sender = command_tx.clone();
+    ui.on_bulk_action(move |action| {
+        let _ = bulk_action_sender.send(SupervisorCommand::BulkAction(action.to_string()));
+    });
+
     let ui_weak = ui.as_weak();
     let mut log_lines = VecDeque::<String>::new();
     let mut bot_states = BTreeMap::<String, String>::new();
+    let mut bot_started_at = BTreeMap::<String, Instant>::new();
+    let mut bot_logs = BTreeMap::<String, VecDeque<String>>::new();
+    let mut bot_paused = BTreeMap::<String, bool>::new();
+    let mut bot_reconnects = BTreeMap::<String, u32>::new();
+    let mut bot_server = String::from("—");
     let mut online = 0_i32;
     let mut total = 0_i32;
     let mut ui_status = String::from("LISTO");
@@ -1093,12 +1324,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             log_lines.pop_front();
                         }
                     }
-                    UiEvent::Started { names, workers } => {
+                    UiEvent::Started { names, workers, server } => {
+                        bot_server = server;
                         ui_status = "CONECTANDO".into();
                         bot_states.clear();
+                        bot_started_at.clear();
+                        bot_logs.clear();
+                        bot_paused.clear();
+                        bot_reconnects.clear();
                         total = names.len() as i32;
                         online = 0;
                         for name in names {
+                            bot_logs.insert(name.clone(), VecDeque::new());
+                            bot_paused.insert(name.clone(), false);
+                            bot_reconnects.insert(name.clone(), 0);
                             bot_states.insert(name, "CONECTANDO".into());
                         }
                         log_lines.push_back(format!("{} bots iniciados en {} trabajador(es).", total, workers));
@@ -1110,6 +1349,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             online += 1;
                         }
                         *state = "CONECTADO".into();
+                        bot_started_at.insert(name.clone(), Instant::now());
+                        bot_logs.entry(name.clone()).or_default().push_back("Conexión establecida.".into());
                         log_lines.push_back(format!("{name} ha entrado al servidor."));
                     }
                     UiEvent::BotEnded { name, detail } => {
@@ -1117,8 +1358,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             online = (online - 1).max(0);
                         }
                         bot_states.insert(name.clone(), "DESCONECTADO".into());
+                        bot_started_at.remove(&name);
+                        bot_logs.entry(name.clone()).or_default().push_back(detail.clone());
                         if online == 0 { ui_status = "DESCONECTADO".into(); }
                         log_lines.push_back(format!("{name}: {detail}"));
+                    }
+                    UiEvent::BotLog { name, message } => {
+                        let lines = bot_logs.entry(name.clone()).or_default();
+                        lines.push_back(message.clone());
+                        while lines.len() > 40 { lines.pop_front(); }
+                        log_lines.push_back(format!("[{name}] {message}"));
+                    }
+                    UiEvent::BotPaused { name, paused } => {
+                        bot_paused.insert(name.clone(), paused);
+                        bot_logs.entry(name.clone()).or_default().push_back(
+                            if paused { "Actividad pausada.".into() } else { "Actividad reanudada.".into() }
+                        );
+                    }
+                    UiEvent::BotStopping(name) => {
+                        if bot_states.get(&name).is_some_and(|state| state == "CONECTADO") {
+                            online = (online - 1).max(0);
+                        }
+                        bot_states.insert(name, "DESCONECTANDO".into());
+                    }
+                    UiEvent::BotRestarting(name) => {
+                        if bot_states.get(&name).is_some_and(|state| state == "CONECTADO") {
+                            online = (online - 1).max(0);
+                        }
+                        bot_states.insert(name.clone(), "CONECTANDO".into());
+                        bot_started_at.remove(&name);
+                        bot_paused.insert(name.clone(), false);
+                    }
+                    UiEvent::BotRestarted(name) => {
+                        *bot_reconnects.entry(name.clone()).or_default() += 1;
+                        bot_logs.entry(name.clone()).or_default().push_back("Reinicio solicitado.".into());
                     }
                     UiEvent::Stopped { aborted, stuck_workers } => {
                         ui_status = "DETENIDO".into();
@@ -1127,6 +1400,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         for state in bot_states.values_mut() {
                             *state = "DETENIDO".into();
                         }
+                        bot_started_at.clear();
+                        for paused in bot_paused.values_mut() { *paused = false; }
                         log_lines.push_back(format!(
                             "Nemesis detenido. Bots abortados: {aborted}. Trabajadores bloqueados: {stuck_workers}."
                         ));
@@ -1189,6 +1464,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .join("\n")
                         .into(),
                 );
+                let bot_items = bot_states.iter().map(|(name, state)| {
+                    let uptime = bot_started_at.get(name)
+                        .map(|started| {
+                            let seconds = started.elapsed().as_secs();
+                            let hours = seconds / 3600;
+                            let minutes = (seconds % 3600) / 60;
+                            let secs = seconds % 60;
+                            format!("{hours:02}:{minutes:02}:{secs:02}")
+                        })
+                        .unwrap_or_else(|| "—".into());
+                    let logs = bot_logs.get(name)
+                        .map(|items| items.iter().cloned().collect::<Vec<_>>().join("\n"))
+                        .unwrap_or_default();
+                    BotInfo {
+                        name: name.clone().into(),
+                        state: state.clone().into(),
+                        ping: "No disponible".into(),
+                        server: bot_server.clone().into(),
+                        uptime: uptime.into(),
+                        reconnects: bot_reconnects.get(name).copied().unwrap_or(0).to_string().into(),
+                        last_event: bot_logs.get(name).and_then(|items| items.back()).cloned().unwrap_or_else(|| "Sin eventos".into()).into(),
+                        logs: logs.into(),
+                        paused: bot_paused.get(name).copied().unwrap_or(false),
+                    }
+                }).collect::<Vec<_>>();
+                window.set_bot_items(bot_items.into());
                 window.set_log_text(log_lines.iter().cloned().collect::<Vec<_>>().join("\n").into());
             }
         },

@@ -218,6 +218,175 @@ component MetricCard inherits Rectangle {
     }
 }
 
+
+export struct BotInfo {
+    name: string,
+    state: string,
+    ping: string,
+    server: string,
+    uptime: string,
+    reconnects: string,
+    last_event: string,
+    logs: string,
+    paused: bool,
+}
+
+component BotCard inherits Rectangle {
+    in property <BotInfo> bot;
+    in property <bool> expanded: false;
+    callback toggle();
+    callback control_requested(string);
+    callback send_chat(string);
+    property <string> chat_draft: "";
+
+    width: parent.width;
+    height: root.expanded ? 350px : 72px;
+    background: root.expanded ? #191920 : Theme.surface;
+    border-width: 1px;
+    border-color: root.expanded ? #45404a : Theme.line;
+    border-radius: 10px;
+    clip: true;
+    animate height { duration: 150ms; easing: ease-out; }
+    animate border-color { duration: 120ms; }
+
+    Rectangle {
+        x: 14px; y: 17px; width: 36px; height: 36px;
+        background: #24242e;
+        border-radius: 9px;
+        Text {
+            text: "BOT";
+            color: Theme.accent;
+            font-family: Theme.font;
+            font-size: 10px;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+    Text {
+        x: 62px; y: 14px; width: parent.width - 270px; height: 20px;
+        text: root.bot.name;
+        color: Theme.text;
+        font-family: Theme.font;
+        font-size: 14px;
+        font-weight: 700;
+        overflow: elide;
+    }
+    Text {
+        x: 62px; y: 37px; width: parent.width - 270px; height: 18px;
+        text: root.bot.last_event;
+        color: Theme.muted;
+        font-family: Theme.font;
+        font-size: 11px;
+        overflow: elide;
+    }
+    Rectangle {
+        x: parent.width - 190px; y: 22px; width: 106px; height: 27px;
+        background: root.bot.state == "CONECTADO" ? #14281e : root.bot.state == "DESCONECTADO" || root.bot.state == "DETENIDO" ? #2b171b : #2b2417;
+        border-radius: 14px;
+        Rectangle {
+            x: 10px; y: 10px; width: 7px; height: 7px;
+            background: root.bot.state == "CONECTADO" ? Theme.ok : root.bot.state == "DESCONECTADO" || root.bot.state == "DETENIDO" ? Theme.accent : Theme.warn;
+            border-radius: 4px;
+        }
+        Text {
+            x: 23px; y: 0px; width: 78px; height: parent.height;
+            text: root.bot.state;
+            color: Theme.text-soft;
+            font-family: Theme.font;
+            font-size: 9px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    Text {
+        x: parent.width - 72px; y: 18px; width: 52px; height: 32px;
+        text: root.expanded ? "Cerrar  ▴" : "Detalles  ▾";
+        color: Theme.muted;
+        font-family: Theme.font;
+        font-size: 10px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        x: 0px; y: 0px; width: parent.width; height: 72px;
+        mouse-cursor: pointer;
+        clicked => { root.toggle(); }
+    }
+
+    if root.expanded: Rectangle {
+        x: 14px; y: 78px; width: parent.width - 28px; height: 1px;
+        background: Theme.line;
+    }
+    if root.expanded: Rectangle {
+        x: 14px; y: 92px; width: parent.width - 28px; height: 45px;
+        background: transparent;
+        Text { x: 0px; y: 0px; text: "PING"; color: Theme.faint; font-family: Theme.font; font-size: 9px; font-weight: 700; }
+        Text { x: 0px; y: 17px; text: root.bot.ping; color: Theme.text; font-family: Theme.font; font-size: 12px; font-weight: 650; }
+        Text { x: 150px; y: 0px; text: "TIEMPO CONECTADO"; color: Theme.faint; font-family: Theme.font; font-size: 9px; font-weight: 700; }
+        Text { x: 150px; y: 17px; text: root.bot.uptime; color: Theme.text; font-family: Theme.font; font-size: 12px; font-weight: 650; }
+        Text { x: 330px; y: 0px; text: "RECONEXIONES"; color: Theme.faint; font-family: Theme.font; font-size: 9px; font-weight: 700; }
+        Text { x: 330px; y: 17px; text: root.bot.reconnects; color: Theme.text; font-family: Theme.font; font-size: 12px; font-weight: 650; }
+        Text { x: 500px; y: 0px; text: "SERVIDOR"; color: Theme.faint; font-family: Theme.font; font-size: 9px; font-weight: 700; }
+        Text { x: 500px; y: 17px; width: parent.width - 500px; text: root.bot.server; color: Theme.text; font-family: Theme.font; font-size: 10px; font-weight: 650; overflow: elide; }
+    }
+    if root.expanded: Rectangle {
+        x: 14px; y: 145px; width: parent.width - 28px; height: 75px;
+        background: Theme.inset;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: 7px;
+        Text { x: 10px; y: 7px; text: "REGISTRO DEL BOT"; color: Theme.faint; font-family: Theme.font; font-size: 9px; font-weight: 700; }
+        ScrollView {
+            x: 10px; y: 22px; width: parent.width - 20px; height: 45px;
+            vertical-scrollbar-policy: as-needed;
+            Text {
+                width: parent.width - 12px;
+                height: self.preferred-height;
+                text: root.bot.logs == "" ? "Todavía no hay eventos." : root.bot.logs;
+                color: Theme.text-soft;
+                font-family: Theme.mono;
+                font-size: 10px;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if root.expanded: InputField {
+        x: 14px; y: 230px; width: parent.width - 170px;
+        label: "Mensaje para el chat";
+        value <=> root.chat_draft;
+        accepted => { root.send_chat(root.chat_draft); root.chat_draft = ""; }
+    }
+    if root.expanded: SecondaryButton {
+        x: parent.width - 144px; y: 254px; width: 130px; height: 40px;
+        label: "Enviar mensaje";
+        clicked => { root.send_chat(root.chat_draft); root.chat_draft = ""; }
+    }
+    if root.expanded: SecondaryButton {
+        x: 14px; y: 306px; width: 130px; height: 36px;
+        label: root.bot.paused ? "Reanudar" : "Pausar";
+        clicked => { root.control_requested(root.bot.paused ? "resume" : "pause"); }
+    }
+    if root.expanded: SecondaryButton {
+        x: 152px; y: 306px; width: 130px; height: 36px;
+        label: "Reconectar";
+        clicked => { root.control_requested("reconnect"); }
+    }
+    if root.expanded: SecondaryButton {
+        x: 290px; y: 306px; width: 130px; height: 36px;
+        label: "Reiniciar";
+        clicked => { root.control_requested("restart"); }
+    }
+    if root.expanded: SecondaryButton {
+        x: 428px; y: 306px; width: 130px; height: 36px;
+        label: "Desconectar";
+        clicked => { root.control_requested("disconnect"); }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Nemesis";
     preferred-width: 1180px;
@@ -241,6 +410,8 @@ export component MainWindow inherits Window {
     in property <string> cpu_text: "0.0%";
     in property <string> memory_text: "0 MB";
     in property <string> bot_list_text: "Todavía no hay bots.";
+    in property <[BotInfo]> bot_items: [];
+    property <string> expanded_bot: "";
     in property <string> log_text: "Nemesis preparado. Esperando órdenes...";
     in-out property <string> update_status_text: "Comprueba si hay una versión más reciente.";
     in-out property <bool> update_ready: false;
@@ -255,6 +426,9 @@ export component MainWindow inherits Window {
 
     callback start_requested(string, string, string, string, string, string);
     callback stop_requested();
+    callback bot_action(string, string);
+    callback bot_chat(string, string);
+    callback bulk_action(string);
     callback check_updates_requested();
     callback install_update_requested();
 
@@ -544,28 +718,61 @@ export component MainWindow inherits Window {
         }
     }
 
-    // ───────── Bots ─────────
+    // ───────── Bots administrados ─────────
     if root.page == "Bots": Rectangle {
-        x: 250px; y: 104px; width: root.cw; height: root.height - 134px;
+        x: 250px; y: 98px; width: root.cw; height: root.height - 126px;
         background: transparent;
-        Text { x: 0px; y: 0px; text: "Bots administrados"; color: Theme.text; font-family: Theme.font; font-size: 26px; font-weight: 750; }
-        Text { x: 0px; y: 38px; text: "Cada bot mantiene una sesión independiente con el servidor."; color: Theme.muted; font-family: Theme.font; font-size: 13px; }
+        Text {
+            x: 0px; y: 0px; text: "Bots administrados";
+            color: Theme.text; font-family: Theme.font; font-size: 25px; font-weight: 750;
+        }
+        Text {
+            x: 0px; y: 34px; text: "Supervisa cada sesión y controla tus bots de forma individual.";
+            color: Theme.muted; font-family: Theme.font; font-size: 12px;
+        }
         Card {
-            x: 0px; y: 78px; width: parent.width; height: parent.height - 78px - 26px;
-            Rectangle {
-                x: 1px; y: 1px; width: parent.width - 2px; height: 42px;
-                background: #18181f;
-                border-radius: 11px;
-                Rectangle { x: 0px; y: 24px; width: parent.width; height: 18px; background: #18181f; }
+            x: 0px; y: 65px; width: parent.width; height: 82px;
+            Text { x: 18px; y: 13px; text: "ACCIONES GLOBALES"; color: Theme.faint; font-family: Theme.font; font-size: 9px; font-weight: 700; }
+            SecondaryButton { x: 18px; y: 34px; width: 132px; height: 36px; label: "Conectar todos"; clicked => { root.bulk_action("connect"); } }
+            SecondaryButton { x: 160px; y: 34px; width: 132px; height: 36px; label: "Pausar todos"; clicked => { root.bulk_action("pause"); } }
+            SecondaryButton { x: 302px; y: 34px; width: 132px; height: 36px; label: "Reanudar"; clicked => { root.bulk_action("resume"); } }
+            SecondaryButton { x: 444px; y: 34px; width: 132px; height: 36px; label: "Reiniciar todos"; clicked => { root.bulk_action("restart"); } }
+            SecondaryButton { x: 586px; y: 34px; width: 132px; height: 36px; label: "Desconectar"; clicked => { root.bulk_action("disconnect"); } }
+            Text {
+                x: parent.width - 190px; y: 8px; width: 172px; height: 18px;
+                text: root.online_count_text + " conectados / " + root.total_count_text + " bots";
+                color: Theme.muted; font-family: Theme.font; font-size: 11px;
+                horizontal-alignment: right; vertical-alignment: center;
             }
-            Text { x: 22px; y: 14px; text: "NOMBRE                                    ESTADO"; color: Theme.muted; font-family: Theme.mono; font-size: 12px; font-weight: 700; }
-            Rectangle { x: 1px; y: 43px; width: parent.width - 2px; height: 1px; background: Theme.line; }
+        }
+        Card {
+            x: 0px; y: 158px; width: parent.width; height: parent.height - 158px;
+            Text { x: 18px; y: 13px; text: "SESIONES"; color: Theme.faint; font-family: Theme.font; font-size: 9px; font-weight: 700; }
+            Rectangle { x: 14px; y: 34px; width: parent.width - 28px; height: 1px; background: Theme.line; }
             bots_sv := ScrollView {
-                x: 22px; y: 58px; width: parent.width - 44px; height: parent.height - 80px;
+                x: 14px; y: 44px; width: parent.width - 28px; height: parent.height - 56px;
+                vertical-scrollbar-policy: as-needed;
                 content-width: self.width;
                 content-height: max(bots_list.preferred-height + 8px, self.height);
-                vertical-scrollbar-policy: as-needed;
-                bots_list := Text { width: bots_sv.width - 20px; height: self.preferred-height; text: root.bot_list_text; color: Theme.text-soft; font-family: Theme.mono; font-size: 13px; wrap: word-wrap; }
+                bots_list := VerticalLayout {
+                    width: bots_sv.width - 12px;
+                    spacing: 8px;
+                    for bot in root.bot_items: BotCard {
+                        bot: bot;
+                        expanded: root.expanded_bot == bot.name;
+                        toggle => {
+                            root.expanded_bot = root.expanded_bot == bot.name ? "" : bot.name;
+                        }
+                        control_requested(command) => { root.bot_action(bot.name, command); }
+                        send_chat(message) => { root.bot_chat(bot.name, message); }
+                    }
+                }
+            }
+            if root.bot_items.length == 0: Text {
+                x: 24px; y: 74px; width: parent.width - 48px; height: 60px;
+                text: "Todavía no hay bots administrados. Inicia un grupo desde el Panel de control.";
+                color: Theme.muted; font-family: Theme.font; font-size: 12px;
+                horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap;
             }
         }
     }
