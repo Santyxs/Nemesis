@@ -32,7 +32,7 @@ jobs:
         with:
           persist-credentials: true
 
-      # Every qualifying push to main receives the next patch version.
+      # Every qualifying push to main receives the next unused patch version.
       # The workflow commits the version bump with GITHUB_TOKEN; that commit
       # does not recursively trigger another Actions run.
       - name: Increment version for this main push
@@ -51,6 +51,23 @@ jobs:
           $major = [int]$Matches[1]
           $minor = [int]$Matches[2]
           $patch = [int]$Matches[3]
+
+          $releases = gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --json tagName | ConvertFrom-Json
+          foreach ($release in $releases) {
+            if ([string]$release.tagName -match '^v([0-9]+)\.([0-9]+)\.([0-9]+)$') {
+              $releaseMajor = [int]$Matches[1]
+              $releaseMinor = [int]$Matches[2]
+              $releasePatch = [int]$Matches[3]
+              $isNewer = ($releaseMajor -gt $major) -or
+                (($releaseMajor -eq $major) -and ($releaseMinor -gt $minor)) -or
+                (($releaseMajor -eq $major) -and ($releaseMinor -eq $minor) -and ($releasePatch -gt $patch))
+              if ($isNewer) {
+                $major = $releaseMajor
+                $minor = $releaseMinor
+                $patch = $releasePatch
+              }
+            }
+          }
 
           if ($patch -lt 99) {
             $patch++
