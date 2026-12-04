@@ -1,6 +1,6 @@
 [package]
 name = "nemesis"
-version = "0.1.19"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 description = "Gestor de bots externos de Minecraft"
@@ -20,8 +20,3 @@ tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
 [build-dependencies]
 slint-build = "1.19.1"
 winresource = "0.1"
-
-[package.metadata.winresource]
-FileDescription = "Nemesis Minecraft Bot Manager"
-ProductName = "Nemesis"
-OriginalFilename = "nemesis.exe"
