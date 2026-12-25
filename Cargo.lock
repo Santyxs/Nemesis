@@ -1805,9 +1805,9 @@ dependencies = [
 
 [[package]]
 name = "ghast"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43562ba583bbf79bff45d282ea8f7d963e9efbf4c300805fdc97d2cb60c40854"
+checksum = "81245791748b7cd85b1b5d5d207b3f177d5f24cc4cdb2d9880b5dfa04db2cd2d"
 dependencies = [
  "ghast-auth",
  "ghast-client",
@@ -1821,9 +1821,9 @@ dependencies = [
 
 [[package]]
 name = "ghast-auth"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d83e24b5f6f21a00fd96dabb4c6b58e00cbf56924aeed9484c57a4f3634b7f3f"
+checksum = "2027be9bd378d40bae86dff72966f84c82cf5c315b0578025d4dc948c3995ae4"
 dependencies = [
  "hkdf",
  "hmac",
@@ -1840,9 +1840,9 @@ dependencies = [
 
 [[package]]
 name = "ghast-client"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "efdbcd6b6977f67391e2eb0547e1c7bf7a6aacdfac06711238c8b5921dd2a6ad"
+checksum = "5dfee095502bf219f424ca5fe0e844ace991377c5965054bf99db77f474cd207"
 dependencies = [
  "bytes",
  "ghast-auth",
@@ -1860,15 +1860,15 @@ dependencies = [
 
 [[package]]
 name = "ghast-data"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1f5e8a3482d60678fb0d19d37716b4a6a5721f0c97fa515d985a06427edb4346"
+checksum = "f04dd89c3d3ca1119eceeda8f834da8b6aa7f20c3929f7600b19fab7d2c142d6"
 
 [[package]]
 name = "ghast-entity"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d746a294896bd3e6461e2faee34d039ba7b17283b67a8e67bef5785b157a343b"
+checksum = "2bc2276501cac921c04a46d5fee51843d8ffdb7d24271db6db65f3c2e505a784"
 dependencies = [
  "bytes",
  "ghast-data",
@@ -1878,9 +1878,9 @@ dependencies = [
 
 [[package]]
 name = "ghast-ext"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5f3feb75defa5c3a8988253dfa1b93b94a37b1b8e370b5d5e9b4a5bdbd0598c"
+checksum = "a8ac4175d508f8d1f815a3c459021e312ecd64def20ffe36bb0efb77fc6be6a5"
 dependencies = [
  "ghast-client",
  "ghast-data",
@@ -1891,9 +1891,9 @@ dependencies = [
 
 [[package]]
 name = "ghast-inventory"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "111d7b5fdcf73c495b74ff9a15d3916faf595d50901b94eb1dd3b71e1f2697cb"
+checksum = "0b40c03183946f1db1964381fae5c4d3aba3ca54ae8a3231f76dcbc5f2c2fe7e"
 dependencies = [
  "bytes",
  "bytestring",
@@ -1903,9 +1903,9 @@ dependencies = [
 
 [[package]]
 name = "ghast-pathfinder"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "201b87c369967a2985c8e641194c8da63724d2ce07aaa30d9ea31d4a039381ab"
+checksum = "68b5bdb2eee0c1450e6e82c0a6e9fb5391fc8c168c04a4f9f51a60519a5e13b0"
 dependencies = [
  "ghast-client",
  "ghast-data",
@@ -1915,18 +1915,18 @@ dependencies = [
 
 [[package]]
 name = "ghast-physics"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd3f708567dc2acc7fa19fd3efc1af51188a5d7440bf10c8952eb54d96f691f8"
+checksum = "5227faedd0c457569f679eb499aac1684f082890f57e1ead5dff5f04247c0044"
 dependencies = [
  "ghast-data",
 ]
 
 [[package]]
 name = "ghast-plugins"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8801a88c6fd7e78495a232279ca40822602445fbc2cd97772cc3415c0385cd68"
+checksum = "568cabd0c952a1fb4b0299c911ac1cbad115680e2c9488ed79548b17ce616db7"
 dependencies = [
  "ghast-client",
  "ghast-ext",
@@ -1935,9 +1935,9 @@ dependencies = [
 
 [[package]]
 name = "ghast-protocol"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aaf95e1f83b1f421099fcad755f9fc9d827f26183e34a2614c4234cbe5df89bf"
+checksum = "348dfa775c75333ffd8bab5a07040bcba69e27d35430dda9bc1b23600ecbea33"
 dependencies = [
  "aes",
  "bytes",
@@ -1953,9 +1953,9 @@ dependencies = [
 
 [[package]]
 name = "ghast-viewer"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "03887183a28cc7452a89789ed3cc42d2bd99d83b37cfd0812b22b6d5e285b37f"
+checksum = "71862565fafdd257fb8a0209ba178fd705c885deb4fc874af4a5303bcb2ad786"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1979,9 +1979,9 @@ dependencies = [
 
 [[package]]
 name = "ghast-world"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc2da35bd000d4cfe196eb4881a7727c9b5eb36f95be9368fc022d58eea7c1b5"
+checksum = "85def92f093bc327d17bf0d239ccb265238ed2295a4da11d1c3d221662ca1cef"
 dependencies = [
  "bytes",
  "ghast-data",
@@ -3556,7 +3556,7 @@ dependencies = [
 
 [[package]]
 name = "nemesis"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "ghast",
  "hickory-resolver",
@@ -4156,9 +4156,9 @@ dependencies = [
 
 [[package]]
 name = "pastey"
-version = "0.2.3"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
+checksum = "7a28d003a040eac4d70a6c40185593e79451f27a6e870dcdfb90b53fa7b2083b"
 
 [[package]]
 name = "pem-rfc7468"
