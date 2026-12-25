@@ -481,6 +481,10 @@ export component MainWindow inherits Window {
     callback bot_action(string, string);
     callback bot_chat(string, string);
     callback bulk_action(string);
+    callback bulk_chat(string);
+    callback auto_reconnect_changed(bool);
+    in-out property <string> broadcast_text;
+    in-out property <bool> auto_reconnect: false;
     callback check_updates_requested();
     callback install_update_requested();
 
@@ -783,13 +787,31 @@ export component MainWindow inherits Window {
             color: Theme.muted; font-family: Theme.font; font-size: 12px;
         }
         Card {
-            x: 0px; y: 65px; width: parent.width; height: 82px;
+            x: 0px; y: 65px; width: parent.width; height: 160px;
             Text { x: 18px; y: 13px; text: "ACCIONES GLOBALES"; color: Theme.faint; font-family: Theme.font; font-size: 9px; font-weight: 700; }
             SecondaryButton { x: 18px; y: 34px; width: 132px; height: 36px; label: "Conectar todos"; clicked => { root.bulk_action("connect"); } }
             SecondaryButton { x: 160px; y: 34px; width: 132px; height: 36px; label: "Pausar todos"; clicked => { root.bulk_action("pause"); } }
             SecondaryButton { x: 302px; y: 34px; width: 132px; height: 36px; label: "Reanudar"; clicked => { root.bulk_action("resume"); } }
             SecondaryButton { x: 444px; y: 34px; width: 132px; height: 36px; label: "Reiniciar todos"; clicked => { root.bulk_action("restart"); } }
             SecondaryButton { x: 586px; y: 34px; width: 132px; height: 36px; label: "Desconectar"; clicked => { root.bulk_action("disconnect"); } }
+            InputField {
+                x: 18px; y: 80px; width: parent.width - 376px;
+                label: "Mensaje o comando para todos";
+                value <=> root.broadcast_text;
+                accepted => { root.bulk_chat(root.broadcast_text); root.broadcast_text = ""; }
+            }
+            SecondaryButton {
+                x: parent.width - 346px; y: 104px; width: 132px; height: 40px; label: "Enviar a todos";
+                clicked => { root.bulk_chat(root.broadcast_text); root.broadcast_text = ""; }
+            }
+            SecondaryButton {
+                x: parent.width - 202px; y: 104px; width: 184px; height: 40px;
+                label: root.auto_reconnect ? "Auto-reconexión: SÍ" : "Auto-reconexión: NO";
+                clicked => {
+                    root.auto_reconnect = !root.auto_reconnect;
+                    root.auto_reconnect_changed(root.auto_reconnect);
+                }
+            }
             Text {
                 x: parent.width - 190px; y: 8px; width: 172px; height: 18px;
                 text: root.online_count_text + " conectados / " + root.total_count_text + " bots";
@@ -798,7 +820,7 @@ export component MainWindow inherits Window {
             }
         }
         Card {
-            x: 0px; y: 158px; width: parent.width; height: parent.height - 158px;
+            x: 0px; y: 236px; width: parent.width; height: parent.height - 236px;
             Text { x: 18px; y: 13px; text: "SESIONES"; color: Theme.faint; font-family: Theme.font; font-size: 9px; font-weight: 700; }
             Rectangle { x: 14px; y: 34px; width: parent.width - 28px; height: 1px; background: Theme.line; }
             bots_sv := ScrollView {

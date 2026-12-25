@@ -35,6 +35,8 @@ struct BotConfig {
 }
 
 enum SupervisorCommand {
+    BulkChat(String),
+    AutoReconnect(bool),
     Start(BotConfig),
     Reject(String),
     Stop,
@@ -57,6 +59,11 @@ struct ManagedBot {
     ended: Arc<AtomicBool>,
     /// Sustituido por otra sesión: sus eventos finales se ignoran.
     replaced: Arc<AtomicBool>,
+    /// Desconectado a mano: la auto-reconexión no lo toca.
+    manual_stop: bool,
+    spawned_at: Instant,
+    down_since: Option<Instant>,
+    retries: u32,
 }
 
 enum UiEvent {
@@ -432,6 +439,10 @@ fn spawn_managed_bot(
         controls: control_tx,
         ended,
         replaced,
+        manual_stop: false,
+        spawned_at: Instant::now(),
+        down_since: None,
+        retries: 0,
     })
 }
 
@@ -481,6 +492,91 @@ fn build_swarm(config: BotConfig, events: &Sender<UiEvent>) -> Result<ActiveSwar
     })
 }
 
+/// Reconecta como mucho un bot caído por pasada, con espera creciente
+/// (10 s, 20 s... hasta 60 s) para no saturar el servidor.
+fn reconnect_fallen(group: &mut ActiveSwarm, events: &Sender<UiEvent>) {
+    for bot in &mut group.bots {
+        if bot.manual_stop || !bot.ended.load(Ordering::SeqCst) {
+            continue;
+        }
+        let down_since = *bot.down_since.get_or_insert_with(Instant::now);
+        // Una sesión larga reinicia la penalización.
+        if down_since.duration_since(bot.spawned_at) > Duration::from_secs(60) {
+            bot.retries = 0;
+        }
+        let wait = Duration::from_secs(u64::from(bot.retries.min(5) + 1) * 10);
+        if down_since.elapsed() < wait {
+            continue;
+        }
+        let name = bot.name.clone();
+        let retries = bot.retries.saturating_add(1);
+        let _ = events.send(UiEvent::BotRestarting(name.clone()));
+        match spawn_managed_bot(
+            &group.swarm,
+            name.clone(),
+            group.address,
+            &group.shared_chunks,
+            events,
+            group.config.auth_password.clone(),
+        ) {
+            Ok(mut new_bot) => {
+                new_bot.retries = retries;
+                *bot = new_bot;
+                let _ = events.send(UiEvent::BotRestarted(name));
+            }
+            Err(detail) => {
+                bot.retries = retries;
+                bot.down_since = Some(Instant::now());
+                let _ = events.send(UiEvent::BotEnded { name, detail });
+            }
+        }
+        break;
+    }
+}
+
+/// Ajustes recordados entre sesiones. La contraseña de AuthMe no se guarda.
+fn settings_path() -> Option<PathBuf> {
+    let base = std::env::var_os("APPDATA")?;
+    Some(PathBuf::from(base).join("Nemesis").join("ajustes.txt"))
+}
+
+fn save_settings(config: &BotConfig) {
+    let Some(path) = settings_path() else { return };
+    if let Some(dir) = path.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let _ = fs::write(
+        path,
+        format!(
+            "host={}\nport={}\nprefix={}\ncount={}\ndelay={}\nworkers={}\n",
+            config.host,
+            config.port,
+            config.prefix,
+            config.count,
+            config.join_delay_ms,
+            config.workers
+        ),
+    );
+}
+
+fn load_settings(ui: &MainWindow) {
+    let Some(text) = settings_path().and_then(|path| fs::read_to_string(path).ok()) else {
+        return;
+    };
+    for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
+        let value = value.to_owned().into();
+        match key {
+            "host" => ui.set_server_host(value),
+            "port" => ui.set_server_port(value),
+            "prefix" => ui.set_name_prefix(value),
+            "count" => ui.set_bot_count(value),
+            "delay" => ui.set_join_delay(value),
+            "workers" => ui.set_worker_count(value),
+            _ => {}
+        }
+    }
+}
+
 fn stop_active(active: ActiveSwarm, events: &Sender<UiEvent>) {
     let report = active.swarm.shutdown(Duration::from_secs(5));
     let _ = events.send(UiEvent::Stopped {
@@ -493,8 +589,36 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
     let mut active: Option<ActiveSwarm> = None;
     let mut last_config: Option<BotConfig> = None;
 
-    while let Ok(command) = commands.recv() {
+    let mut auto_reconnect = false;
+
+    loop {
+        if auto_reconnect && let Some(group) = active.as_mut() {
+            reconnect_fallen(group, &events);
+        }
+        let command = match commands.recv_timeout(Duration::from_secs(1)) {
+            Ok(command) => command,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         match command {
+            SupervisorCommand::AutoReconnect(enabled) => {
+                auto_reconnect = enabled;
+                let state = if enabled { "activada" } else { "desactivada" };
+                let _ = events.send(UiEvent::Log(format!("Auto-reconexión {state}.")));
+            }
+            SupervisorCommand::BulkChat(message) => {
+                let message = message.trim();
+                let Some(group) = active.as_ref() else {
+                    let _ = events.send(UiEvent::Log("No hay bots activos.".into()));
+                    continue;
+                };
+                if message.is_empty() {
+                    continue;
+                }
+                for bot in group.bots.iter().filter(|b| !b.ended.load(Ordering::SeqCst)) {
+                    let _ = bot.controls.send(BotControl::Chat(message.to_owned()));
+                }
+            }
             SupervisorCommand::Start(config) => {
                 if let Some(previous) = active.take() {
                     let _ = events.send(UiEvent::Log(
@@ -540,8 +664,10 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
                     "disconnect" => {
                         // Si ya cayó no habrá BotEnded: evita dejarlo "deteniendo".
                         if group.bots[index].ended.load(Ordering::SeqCst) {
+                            group.bots[index].manual_stop = true;
                             continue;
                         }
+                        group.bots[index].manual_stop = true;
                         group.bots[index].handle.stop();
                         let _ = events.send(UiEvent::BotStopping(name.clone()));
                         let _ = events.send(UiEvent::Log(format!("Desconexión solicitada para {name}.")));
@@ -1347,6 +1473,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .name("nemesis-supervisor".into())
         .spawn(move || supervisor_loop(command_rx, supervisor_events))?;
 
+    load_settings(&ui);
+    let broadcast_sender = command_tx.clone();
+    ui.on_bulk_chat(move |message| {
+        let _ = broadcast_sender.send(SupervisorCommand::BulkChat(message.to_string()));
+    });
+    let reconnect_sender = command_tx.clone();
+    ui.on_auto_reconnect_changed(move |enabled| {
+        let _ = reconnect_sender.send(SupervisorCommand::AutoReconnect(enabled));
+    });
+
     let start_sender = command_tx.clone();
     ui.on_start_requested(move |host, port, prefix, count, delay, workers, auth_password| {
         match validate_config(
@@ -1359,6 +1495,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             auth_password.to_string(),
         ) {
             Ok(config) => {
+                save_settings(&config);
                 let _ = start_sender.send(SupervisorCommand::Start(config));
             }
             Err(error) => {
