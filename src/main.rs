@@ -1,7 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 use ghast::{connect::TargetAddr, Account, Behavior, BotHandle, Client, ClientError, GameVersion, Interests, SessionEnd, Swarm, TickContext};
-use hickory_resolver::TokioResolver;
+use hickory_resolver::{TokioResolver, proto::rr::RData};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use slint::{ComponentHandle, Model, VecModel};
@@ -313,7 +313,8 @@ fn resolve_minecraft_srv(host: &str) -> Result<Option<(String, u16)>, String> {
         .map_err(|error| format!("No se pudo iniciar el resolvedor DNS: {error}"))?;
     let resolver = TokioResolver::builder_tokio()
         .map_err(|error| format!("No se pudo leer la configuración DNS del sistema: {error}"))?
-        .build();
+        .build()
+        .map_err(|error| format!("No se pudo crear el resolvedor DNS: {error}"))?;
     let query = format!("_minecraft._tcp.{}.", host.trim_end_matches('.'));
     let lookup = match runtime.block_on(resolver.srv_lookup(query)) {
         Ok(lookup) => lookup,
@@ -321,8 +322,12 @@ fn resolve_minecraft_srv(host: &str) -> Result<Option<(String, u16)>, String> {
     };
 
     let records: Vec<(u16, u16, u16, String)> = lookup
+        .answers()
         .iter()
-        .map(|srv| (srv.priority(), srv.weight(), srv.port(), srv.target().to_utf8()))
+        .filter_map(|record| match &record.data {
+            RData::SRV(srv) => Some((srv.priority, srv.weight, srv.port, srv.target.to_utf8())),
+            _ => None,
+        })
         .collect();
 
     if records.is_empty() {
@@ -717,6 +722,10 @@ fn parse_version(value: &str) -> Option<(u64, u64, u64)> {
     Some((major, minor, patch))
 }
 
+fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 fn sha256_file(path: &Path) -> Result<String, String> {
     let mut file = File::open(path)
         .map_err(|error| format!("No se pudo abrir {}: {error}", path.display()))?;
@@ -733,7 +742,7 @@ fn sha256_file(path: &Path) -> Result<String, String> {
         hasher.update(&buffer[..read]);
     }
 
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(to_hex(&hasher.finalize()))
 }
 
 fn download_release_asset(
@@ -804,7 +813,7 @@ fn download_release_asset(
             .and_then(|_| output.sync_all())
             .map_err(|error| format!("No se pudo finalizar el archivo descargado: {error}"))?;
 
-        Ok(format!("{:x}", hasher.finalize()))
+        Ok(to_hex(&hasher.finalize()))
     })();
 
     let actual_sha256 = match download_result {
@@ -1399,7 +1408,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut total = 0_i32;
     let mut ui_status = String::from("LISTO");
     let mut latest_update_generation = 0_u64;
-    let mut system = System::new();
+    let mut system = System::new().ok();
     let pid = Pid::from_u32(std::process::id());
 
     let mut startup_ack_pending = startup_ack;
@@ -1550,8 +1559,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .into();
             }
 
-            system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
-            let (cpu, memory) = match system.process(pid) {
+            if let Some(system) = system.as_mut() {
+                system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+            }
+            let (cpu, memory) = match system.as_ref().and_then(|system| system.process(pid)) {
                 Some(process) => (
                     format!("{:.1}%", process.cpu_usage()),
                     format!("{:.0} MB", process.memory() as f64 / 1_048_576.0),
