@@ -165,18 +165,10 @@ impl Behavior for AfkBehavior {
             };
 
             let normalized = message.to_lowercase();
-            // Un "/login" explícito manda: "Ya estás registrado, usa /login"
-            // no debe provocar un /register.
-            let has_register = normalized.contains("/register");
-            let has_login = normalized.contains("/login");
-            let asks_to_register = has_register
-                || (!has_login && (normalized.contains("register") || normalized.contains("registr")));
-            let asks_to_login = has_login
-                || (!has_register
-                    && (normalized.contains("login")
-                        || normalized.contains("log in")
-                        || normalized.contains("inicia sesión")
-                        || normalized.contains("iniciar sesión")));
+            // Exige el comando literal: un jugador que escribiera "login" en el
+            // chat gastaba el único intento. "/login" manda sobre "registrado".
+            let asks_to_register = normalized.contains("/register");
+            let asks_to_login = normalized.contains("/login");
 
             if asks_to_register && !self.registration_attempted {
                 ctx.chat(format!("/register {password} {password}"));
@@ -201,7 +193,8 @@ impl Behavior for AfkBehavior {
 
         if ctx.is_dead() {
             self.dead_ticks = self.dead_ticks.saturating_add(1);
-            if self.dead_ticks == 20 {
+            // Reintenta cada segundo si el primer respawn no surtió efecto.
+            if self.dead_ticks % 20 == 0 {
                 ctx.respawn();
             }
         } else {
@@ -545,6 +538,10 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
 
                 match action.as_str() {
                     "disconnect" => {
+                        // Si ya cayó no habrá BotEnded: evita dejarlo "deteniendo".
+                        if group.bots[index].ended.load(Ordering::SeqCst) {
+                            continue;
+                        }
                         group.bots[index].handle.stop();
                         let _ = events.send(UiEvent::BotStopping(name.clone()));
                         let _ = events.send(UiEvent::Log(format!("Desconexión solicitada para {name}.")));
