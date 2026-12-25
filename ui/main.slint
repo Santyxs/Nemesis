@@ -846,7 +846,9 @@ export component MainWindow inherits Window {
                 content-width: self.width;
                 content-height: max(con_log.preferred-height + 8px, self.height);
                 vertical-scrollbar-policy: as-needed;
-                con_log := Text { width: con_sv.width - 20px; height: self.preferred-height; text: root.log_text; color: Theme.text-soft; font-family: Theme.mono; font-size: 12px; wrap: word-wrap; }
+                con_log := Text { width: con_sv.width - 20px; height: self.preferred-height; text: root.log_text;
+                    // Sigue automáticamente las líneas nuevas.
+                    changed preferred-height => { con_sv.content-y = min(0px, con_sv.visible-height - max(self.preferred-height + 8px, con_sv.height)); } color: Theme.text-soft; font-family: Theme.mono; font-size: 12px; wrap: word-wrap; }
             }
         }
     }
