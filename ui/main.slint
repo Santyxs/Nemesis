@@ -66,6 +66,7 @@ component Card inherits Rectangle {
 
 component InputField inherits Rectangle {
     in property <string> label;
+    in property <bool> secret;
     in-out property <string> value;
     callback accepted();
     height: 68px;
@@ -111,57 +112,7 @@ component InputField inherits Rectangle {
             selection-background-color: Theme.accent-deep;
             selection-foreground-color: #ffffff;
             single-line: true;
-            accepted => { root.accepted(); }
-        }
-    }
-}
-
-component SecretInputField inherits Rectangle {
-    in property <string> label;
-    in-out property <string> value;
-    callback accepted();
-    height: 68px;
-    background: transparent;
-
-    Text {
-        x: 2px;
-        y: 0px;
-        width: parent.width;
-        height: 18px;
-        text: root.label;
-        color: Theme.muted;
-        font-family: Theme.font;
-        font-size: 12px;
-        font-weight: 600;
-        overflow: elide;
-    }
-    Rectangle {
-        x: 0px;
-        y: 24px;
-        width: parent.width;
-        height: 40px;
-        background: ti.has-focus ? #17171f : Theme.inset;
-        border-width: 1px;
-        border-color: ti.has-focus ? Theme.accent : Theme.line-strong;
-        border-radius: 8px;
-        clip: true;
-        TouchArea {
-            mouse-cursor: text;
-            clicked => { ti.focus(); }
-        }
-        ti := TextInput {
-            x: 12px;
-            width: parent.width - 24px;
-            height: parent.height;
-            text <=> root.value;
-            color: Theme.text;
-            font-family: Theme.font;
-            font-size: 14px;
-            vertical-alignment: center;
-            selection-background-color: Theme.accent-deep;
-            selection-foreground-color: #ffffff;
-            single-line: true;
-            input-type: password;
+            input-type: root.secret ? InputType.password : InputType.text;
             accepted => { root.accepted(); }
         }
     }
@@ -926,7 +877,8 @@ export component MainWindow inherits Window {
                 text: "Nemesis responderá automáticamente a las solicitudes de /register y /login. Déjalo vacío para desactivar esta función.";
                 color: Theme.muted; font-family: Theme.font; font-size: 12px; wrap: word-wrap;
             }
-            SecretInputField {
+            InputField {
+                secret: true;
                 x: 24px; y: 100px; width: 360px;
                 label: "Contraseña compartida de los bots";
                 value <=> root.auth_password;

@@ -492,10 +492,42 @@ fn build_swarm(config: BotConfig, events: &Sender<UiEvent>) -> Result<ActiveSwar
     })
 }
 
+/// Sustituye la sesión de un bot y notifica el resultado a la interfaz.
+fn restart_bot(
+    group: &mut ActiveSwarm,
+    index: usize,
+    events: &Sender<UiEvent>,
+) -> Result<(), String> {
+    let old = &group.bots[index];
+    old.replaced.store(true, Ordering::SeqCst);
+    old.handle.stop();
+    let name = old.name.clone();
+    let _ = events.send(UiEvent::BotRestarting(name.clone()));
+    match spawn_managed_bot(
+        &group.swarm,
+        name.clone(),
+        group.address,
+        &group.shared_chunks,
+        events,
+        group.config.auth_password.clone(),
+    ) {
+        Ok(bot) => {
+            group.bots[index] = bot;
+            let _ = events.send(UiEvent::BotRestarted(name));
+            Ok(())
+        }
+        Err(error) => {
+            let _ = events.send(UiEvent::BotEnded { name, detail: error.clone() });
+            Err(error)
+        }
+    }
+}
+
 /// Reconecta como mucho un bot caído por pasada, con espera creciente
 /// (10 s, 20 s... hasta 60 s) para no saturar el servidor.
 fn reconnect_fallen(group: &mut ActiveSwarm, events: &Sender<UiEvent>) {
-    for bot in &mut group.bots {
+    for index in 0..group.bots.len() {
+        let bot = &mut group.bots[index];
         if bot.manual_stop || !bot.ended.load(Ordering::SeqCst) {
             continue;
         }
@@ -508,28 +540,11 @@ fn reconnect_fallen(group: &mut ActiveSwarm, events: &Sender<UiEvent>) {
         if down_since.elapsed() < wait {
             continue;
         }
-        let name = bot.name.clone();
         let retries = bot.retries.saturating_add(1);
-        let _ = events.send(UiEvent::BotRestarting(name.clone()));
-        match spawn_managed_bot(
-            &group.swarm,
-            name.clone(),
-            group.address,
-            &group.shared_chunks,
-            events,
-            group.config.auth_password.clone(),
-        ) {
-            Ok(mut new_bot) => {
-                new_bot.retries = retries;
-                *bot = new_bot;
-                let _ = events.send(UiEvent::BotRestarted(name));
-            }
-            Err(detail) => {
-                bot.retries = retries;
-                bot.down_since = Some(Instant::now());
-                let _ = events.send(UiEvent::BotEnded { name, detail });
-            }
+        if restart_bot(group, index, events).is_err() {
+            group.bots[index].down_since = Some(Instant::now());
         }
+        group.bots[index].retries = retries;
         break;
     }
 }
@@ -677,25 +692,11 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
                         let _ = group.bots[index].controls.send(BotControl::Pause(paused));
                     }
                     "restart" | "reconnect" => {
-                        group.bots[index].replaced.store(true, Ordering::SeqCst);
-                        group.bots[index].handle.stop();
-                        let _ = events.send(UiEvent::BotRestarting(name.clone()));
-                        let replacement = spawn_managed_bot(
-                            &group.swarm,
-                            name.clone(),
-                            group.address,
-                            &group.shared_chunks,
-                            &events,
-                            group.config.auth_password.clone(),
-                        );
-                        match replacement {
-                            Ok(bot) => {
-                                group.bots[index] = bot;
-                                let _ = events.send(UiEvent::BotRestarted(name.clone()));
+                        match restart_bot(group, index, &events) {
+                            Ok(()) => {
                                 let _ = events.send(UiEvent::Log(format!("Reinicio solicitado para {name}.")));
                             }
                             Err(error) => {
-                                let _ = events.send(UiEvent::BotEnded { name: name.clone(), detail: error.clone() });
                                 let _ = events.send(UiEvent::Log(error));
                             }
                         }
@@ -723,17 +724,9 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
                     "connect" => {
                         if let Some(group) = active.as_mut() {
                             // Reconecta únicamente los bots que se hayan caído.
-                            for bot in group.bots.iter_mut().filter(|b| b.ended.load(Ordering::SeqCst)) {
-                                let name = bot.name.clone();
-                                let _ = events.send(UiEvent::BotRestarting(name.clone()));
-                                match spawn_managed_bot(&group.swarm, name.clone(), group.address, &group.shared_chunks, &events, group.config.auth_password.clone()) {
-                                    Ok(new_bot) => {
-                                        *bot = new_bot;
-                                        let _ = events.send(UiEvent::BotRestarted(name));
-                                    }
-                                    Err(detail) => {
-                                        let _ = events.send(UiEvent::BotEnded { name, detail });
-                                    }
+                            for index in 0..group.bots.len() {
+                                if group.bots[index].ended.load(Ordering::SeqCst) {
+                                    let _ = restart_bot(group, index, &events);
                                 }
                             }
                         } else {
@@ -1566,9 +1559,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 match event {
                     UiEvent::Log(message) => {
                         log_lines.push_back(message);
-                        while log_lines.len() > 80 {
-                            log_lines.pop_front();
-                        }
                     }
                     UiEvent::Started { names, workers, server } => {
                         bot_server = server;
@@ -1603,7 +1593,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     UiEvent::BotLog { name, message } => {
                         let lines = bot_logs.entry(name.clone()).or_default();
                         lines.push_back(message.clone());
-                        while lines.len() > 40 { lines.pop_front(); }
                         log_lines.push_back(format!("[{name}] {message}"));
                     }
                     UiEvent::BotPaused { name, paused } => {
