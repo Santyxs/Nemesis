@@ -201,7 +201,7 @@ impl Behavior for AfkBehavior {
         if ctx.is_dead() {
             self.dead_ticks = self.dead_ticks.saturating_add(1);
             // Reintenta cada segundo si el primer respawn no surtió efecto.
-            if self.dead_ticks % 20 == 0 {
+            if self.dead_ticks.is_multiple_of(20) {
                 ctx.respawn();
             }
         } else {
@@ -710,14 +710,12 @@ fn supervisor_loop(commands: Receiver<SupervisorCommand>, events: Sender<UiEvent
                 }
                 if let Some(group) = active.as_ref()
                     && let Some(bot) = group.bots.iter().find(|bot| bot.name == name)
-                {
-                    if bot.controls.send(BotControl::Chat(message.clone())).is_err() {
+                    && bot.controls.send(BotControl::Chat(message.clone())).is_err() {
                         let _ = events.send(UiEvent::BotLog {
                             name: name.clone(),
                             message: "No se pudo enviar el mensaje: el bot ya no está disponible.".into(),
                         });
                     }
-                }
             }
             SupervisorCommand::BulkAction(action) => {
                 match action.as_str() {
