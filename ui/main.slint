@@ -145,12 +145,14 @@ component PrimaryButton inherits Rectangle {
 
 component SecondaryButton inherits Rectangle {
     in property <string> label;
+    in property <bool> active;
+    in property <bool> danger;
     callback clicked();
     height: 44px;
     border-radius: 9px;
     border-width: 1px;
-    background: ta.pressed ? #181820 : ta.has-hover ? #272731 : Theme.raised;
-    border-color: ta.has-hover ? #4a4a57 : Theme.line-strong;
+    background: ta.pressed ? #181820 : root.active ? (ta.has-hover ? #4a1c24 : #361a20) : ta.has-hover ? (root.danger ? #361a20 : #272731) : Theme.raised;
+    border-color: root.active || (root.danger && ta.has-hover) ? #e0303e : ta.has-hover ? #4a4a57 : Theme.line-strong;
     animate background { duration: 120ms; }
     animate border-color { duration: 120ms; }
     Text {
@@ -712,9 +714,10 @@ export component MainWindow inherits Window {
                     content-height: max(dash_log.preferred-height + 8px, self.height);
                     vertical-scrollbar-policy: as-needed;
                     dash_log := Text {
+                        x: 0px; y: 0px; vertical-alignment: top;
                         width: dash_sv.width - 18px;
                         height: self.preferred-height;
-                        text: root.log_text;
+                        text: root.log_text == "" ? "Aún no hay actividad. Inicia tus bots para ver aquí lo que ocurre." : root.log_text;
                         color: Theme.text-soft;
                         font-family: Theme.mono;
                         font-size: 11px;
@@ -740,11 +743,11 @@ export component MainWindow inherits Window {
         Card {
             x: 0px; y: 65px; width: parent.width; height: 160px;
             Text { x: 18px; y: 13px; text: "ACCIONES GLOBALES"; color: Theme.faint; font-family: Theme.font; font-size: 9px; font-weight: 700; }
-            SecondaryButton { x: 18px; y: 34px; width: 132px; height: 36px; label: "Conectar todos"; clicked => { root.bulk_action("connect"); } }
-            SecondaryButton { x: 160px; y: 34px; width: 132px; height: 36px; label: "Pausar todos"; clicked => { root.bulk_action("pause"); } }
-            SecondaryButton { x: 302px; y: 34px; width: 132px; height: 36px; label: "Reanudar"; clicked => { root.bulk_action("resume"); } }
-            SecondaryButton { x: 444px; y: 34px; width: 132px; height: 36px; label: "Reiniciar todos"; clicked => { root.bulk_action("restart"); } }
-            SecondaryButton { x: 586px; y: 34px; width: 132px; height: 36px; label: "Desconectar"; clicked => { root.bulk_action("disconnect"); } }
+            SecondaryButton { x: 18px + 0 * ((parent.width - 76px) / 5 + 10px); y: 34px; width: (parent.width - 76px) / 5; height: 36px; label: "Conectar todos"; clicked => { root.bulk_action("connect"); } }
+            SecondaryButton { x: 18px + 1 * ((parent.width - 76px) / 5 + 10px); y: 34px; width: (parent.width - 76px) / 5; height: 36px; label: "Pausar todos"; clicked => { root.bulk_action("pause"); } }
+            SecondaryButton { x: 18px + 2 * ((parent.width - 76px) / 5 + 10px); y: 34px; width: (parent.width - 76px) / 5; height: 36px; label: "Reanudar"; clicked => { root.bulk_action("resume"); } }
+            SecondaryButton { x: 18px + 3 * ((parent.width - 76px) / 5 + 10px); y: 34px; width: (parent.width - 76px) / 5; height: 36px; label: "Reiniciar todos"; clicked => { root.bulk_action("restart"); } }
+            SecondaryButton { x: 18px + 4 * ((parent.width - 76px) / 5 + 10px); y: 34px; width: (parent.width - 76px) / 5; height: 36px; label: "Desconectar"; danger: true; clicked => { root.bulk_action("disconnect"); } }
             InputField {
                 x: 18px; y: 80px; width: parent.width - 376px;
                 label: "Mensaje o comando para todos";
@@ -758,6 +761,7 @@ export component MainWindow inherits Window {
             SecondaryButton {
                 x: parent.width - 202px; y: 104px; width: 184px; height: 40px;
                 label: root.auto_reconnect ? "Auto-reconexión: SÍ" : "Auto-reconexión: NO";
+                active: root.auto_reconnect;
                 clicked => {
                     root.auto_reconnect = !root.auto_reconnect;
                     root.auto_reconnect_changed(root.auto_reconnect);
@@ -819,7 +823,7 @@ export component MainWindow inherits Window {
                 content-width: self.width;
                 content-height: max(con_log.preferred-height + 8px, self.height);
                 vertical-scrollbar-policy: as-needed;
-                con_log := Text { width: con_sv.width - 20px; height: self.preferred-height; text: root.log_text;
+                con_log := Text { x: 0px; y: 0px; vertical-alignment: top; width: con_sv.width - 20px; height: self.preferred-height; text: root.log_text == "" ? "Aún no hay actividad. Inicia tus bots para ver aquí lo que ocurre." : root.log_text;
                     // Sigue automáticamente las líneas nuevas.
                     changed preferred-height => { con_sv.content-y = min(0px, con_sv.visible-height - max(self.preferred-height + 8px, con_sv.height)); } color: Theme.text-soft; font-family: Theme.mono; font-size: 12px; wrap: word-wrap; }
             }

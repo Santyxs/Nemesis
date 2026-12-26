@@ -1732,6 +1732,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }).collect::<Vec<_>>();
                 // Actualiza filas en el mismo modelo: recrearlo borraba el
                 // texto del chat y el scroll de cada tarjeta cada 500 ms.
+                // Orden natural: Nemesis2 antes que Nemesis10.
+                let mut bot_items: Vec<BotInfo> = bot_items.into_iter().collect();
+                bot_items.sort_by_key(|bot| (bot.name.len(), bot.name.clone()));
                 let same_rows = bot_model.row_count() == bot_items.len()
                     && bot_items.iter().enumerate().all(|(i, item)| {
                         bot_model.row_data(i).is_some_and(|old| old.name == item.name)
